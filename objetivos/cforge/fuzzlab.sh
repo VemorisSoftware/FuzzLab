@@ -198,7 +198,10 @@ pico_kb() {     # pico_kb SEGUNDOS ESCENARIO REPETICIONES
     _c=0; wait "$_p" 2>/dev/null || _c=$?
     if [ "$_c" -gt 128 ]; then echo "caida:$_c"; else echo "$_max"; fi
 }
+# Corre en paralelo con los trabajadores (antes iba antes que ellos y en una
+# corrida corta se comía todo el tiempo: 0 rondas de ataques).
 : > "$SALIDA/memoria.tsv"
+memoria_fase() {
 for escenario in listas textos mapas closures excepciones json objetos enteros; do
     quedan || break
     a=$(pico_kb 300 "$escenario" 1000)
@@ -211,6 +214,7 @@ for escenario in listas textos mapas closures excepciones json objetos enteros; 
         falla_global "fuga|$escenario" memoria "posible fuga de memoria" "escenario $escenario: pico $((a / 1024)) MB con 1000 repeticiones → $((b / 1024)) MB con 4000" ""
     fi
 done
+}
 
 # ── Regresiones: ¿siguen fallando las fallas de corridas anteriores? ────
 : > "$SALIDA/regresiones.tsv"      # estado \t firma \t motor \t tipo \t corrida \t archivo
@@ -431,6 +435,7 @@ trabajador() {
 }
 
 regresiones > "$T/regresiones.log" 2>&1 &
+memoria_fase > "$T/memoria.log" 2>&1 &
 i=1
 while [ "$i" -le "$PARALELO" ]; do
     trabajador "$i" > "$T/trabajador$i.log" 2>&1 &
@@ -455,13 +460,16 @@ unicas=$(cut -f1 "$SALIDA/fallas.tsv" | sort -u | wc -l)
     echo "- **Versión:** $("$C" --version | head -1)"
     echo "- **Commit de C-Forge:** $(git -C "$RAIZ" rev-parse --short HEAD 2>/dev/null || echo '?')"
     echo "- **Duración:** $DUR min · $PARALELO trabajadores en paralelo · $rondas rondas"
+    [ "$rondas" -eq 0 ] && echo "- ⚠️ **Corrida no válida:** los trabajadores no completaron ninguna ronda de ataques."
     echo "- **Ataques:** $total_stdlib a la stdlib · $total_cruz pruebas cruzadas · $total_prog programas de estrés · $total_dif comparaciones normal/--release · $total_mut mutaciones · $total_fmt pruebas de formato · $total_bytes entradas de bytes"
     echo "- **Fallas únicas:** $unicas"
     if [ -s "$SALIDA/regresiones.tsv" ]; then
         echo "- **Fallas anteriores:** $(grep -c '^arreglada' "$SALIDA/regresiones.tsv") ✅ arregladas · $(grep -c '^sigue' "$SALIDA/regresiones.tsv") 🔴 siguen · $(grep -c '^volvio' "$SALIDA/regresiones.tsv") 🚨 volvieron"
     fi
     echo
-    if [ "$unicas" -eq 0 ]; then
+    if [ "$unicas" -eq 0 ] && [ "$rondas" -eq 0 ]; then
+        echo "⚠️ Sin fallas, pero tampoco hubo ataques: esta corrida no sirve como auditoría."
+    elif [ "$unicas" -eq 0 ]; then
         echo "✅ Sin cierres, cuelgues ni errores escapados en esta corrida."
     else
         echo "## Fallas"
