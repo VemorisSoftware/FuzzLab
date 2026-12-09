@@ -26,11 +26,15 @@ código abierto.
    terceros sin autorización. El incumplimiento termina de inmediato
    cualquier permiso otorgado.
 
-4. PERMISOS PARA EMPRESAS
-   Las empresas que quieran auditar sus productos o código con Fuzz Lab
-   deben solicitar una licencia a Vemoris Software, indicando la empresa,
-   el producto a auditar y el uso previsto. Vemoris Software puede
-   aceptar, condicionar o rechazar cada solicitud.
+4. CÓMO PEDIR PERMISO (SIN COSTO)
+   Vemoris Software no cobra por autorizar el uso de Fuzz Lab. Las
+   personas y empresas que quieran usarlo en sus proyectos deben
+   solicitar autorización a Vemoris Software, indicando quién la pide,
+   el proyecto a poner a prueba y el uso previsto. Vemoris Software
+   valida que el proyecto pertenezca a quien lo solicita y que el uso no
+   sea malicioso, y puede aceptar, condicionar o rechazar cada solicitud.
+   La autorización se entrega por escrito y vale solo para el proyecto
+   indicado.
 
    Solicitudes: contacto@vemoris.cl
 
@@ -62,8 +66,12 @@ software.
    against systems you own or are expressly authorized to test. Using it
    to attack, disrupt or damage third-party systems without authorization
    is prohibited and immediately terminates any permission granted.
-4. Companies wishing to audit their products with Fuzz Lab must request
-   a license from Vemoris Software (contacto@vemoris.cl), stating the
-   company, the product and the intended use.
+4. Permission is free of charge. Individuals and companies wishing to
+   use Fuzz Lab on their own projects must request authorization from
+   Vemoris Software (contacto@vemoris.cl), stating who is asking, the
+   project to be tested and the intended use. Vemoris Software verifies
+   that the project belongs to the applicant and that the use is not
+   malicious, and may accept, condition or reject each request.
+   Authorization is given in writing and covers only the stated project.
 5. The Software is provided "as is", without warranty of any kind.
 6. All rights not expressly granted are reserved by Vemoris Software.

@@ -1,6 +1,6 @@
 # 🔬 Fuzz Lab · Vemoris Software
 
-> ⚠️ **Software propietario.** El código es visible solo por transparencia. Usar, ejecutar, copiar o modificar Fuzz Lab requiere **permiso previo y por escrito** de Vemoris Software. Ver [LICENSE](LICENSE).
+> ⚠️ **Software propietario.** El código es visible solo por transparencia. Usar, ejecutar, copiar o modificar Fuzz Lab requiere **permiso previo y por escrito** de Vemoris Software. La autorización es gratis: ver [Licencia y permisos](#licencia-y-permisos) y [LICENSE](LICENSE).
 
 Laboratorio de ataques automáticos de Vemoris. Bombardea nuestros proyectos con miles de entradas hostiles, día y noche, para encontrar cierres, cuelgues y errores antes que nadie. No usa IA: es fuerza bruta, y no cuesta nada.
 
@@ -48,7 +48,11 @@ Laboratorio de ataques automáticos de Vemoris. Bombardea nuestros proyectos con
 
 ## Licencia y permisos
 
-Fuzz Lab **no es de código abierto**. Las empresas que quieran auditar sus productos o su código con Fuzz Lab deben solicitar una licencia a Vemoris Software: **contacto@vemoris.cl**.
+Fuzz Lab **no es de código abierto**, pero usarlo **es gratis**: solo necesitas nuestra autorización.
+
+Para usarlo en tus proyectos, escríbenos a **contacto@vemoris.cl** y cuéntanos qué proyecto quieres poner a prueba. Validamos que sea tuyo y que no se usará con fines maliciosos y, si todo está en orden, te enviamos la autorización por escrito, sin costo.
+
+Más información: [página de Fuzz Lab](https://vemoris-software-web.pages.dev/fuzzlab/).
 
 Aun con permiso, solo se puede usar contra sistemas propios o con autorización expresa de su dueño. Atacar sistemas de terceros sin autorización está prohibido.
 
