@@ -52,7 +52,7 @@ Fuzz Lab **no es de código abierto**, pero usarlo **es gratis**: solo necesitas
 
 Para usarlo en tus proyectos, escríbenos a **contacto@vemoris.cl** y cuéntanos qué proyecto quieres poner a prueba. Validamos que sea tuyo y que no se usará con fines maliciosos y, si todo está en orden, te enviamos la autorización por escrito, sin costo.
 
-Más información: [página de Fuzz Lab](https://vemoris-software-web.pages.dev/fuzzlab/).
+Más información: [página de Fuzz Lab](https://vemorissoftware.com/fuzzlab/).
 
 Aun con permiso, solo se puede usar contra sistemas propios o con autorización expresa de su dueño. Atacar sistemas de terceros sin autorización está prohibido.
 
