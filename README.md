@@ -21,6 +21,7 @@ Laboratorio de ataques automáticos de Vemoris. Bombardea nuestros proyectos con
 |---|---|
 | **stdlib** | JSON, Base64, URL, CSV, regex (incluye ReDoS), XML (incluye entidades en cadena), Markdown, números, LZ4, Snappy, Zstd, zlib, PNG y textos con entradas aleatorias, mutadas y patológicas |
 | **programas** | Programas de estrés generados: recursión profunda, enteros gigantes, memoria, closures, excepciones, a veces con el GC en estrés |
+| **hilos** | Programas generados en los que 2 a 6 hilos modifican a la vez el mismo mapa, la misma lista y el mismo objeto (insertar, quitar, ordenar, recorrer, vaciar), la mitad con el GC en estrés. Falla: una señal, un cuelgue o una estructura que al final no cierra |
 | **diferencial** | El mismo programa compilado normal y con `--release` debe dar exactamente lo mismo (encuentra errores del optimizador) |
 | **mutaciones** | Programas reales de C-Forge con mutaciones, en el compilador y al ejecutar |
 | **formato** | `cforge fmt` no debe caerse, romper un programa ni dar otro resultado si se pasa dos veces |

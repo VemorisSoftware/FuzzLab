@@ -1,0 +1,101 @@
+// objetivos/cforge/hilos.cfv — Fuzz Lab de Vemoris.
+//
+// Escribe en la salida un programa C-Forge en el que varios hilos modifican
+// A LA VEZ el mismo mapa, la misma lista y el mismo objeto, con operaciones
+// elegidas al azar (insertar, quitar, ordenar, recorrer, vaciar, cambiar
+// campos). Las tareas llaman a través de una lista de funciones para que el
+// compilador no rechace la carrera: se ataca la ejecución.
+//
+// El programa puede terminar con un error de C-Forge (un índice que otro
+// hilo quitó, por ejemplo), pero nunca con una señal del sistema, colgado,
+// ni con una estructura rota: al final revisa sus cuentas y escribe
+// "FALLA hilos …" si no cierran.
+//
+//   cforge hilos.cfv SEMILLA > caso.cfv
+
+sea _estado = 1
+funcion sembrar(s) { _estado = (s % 2147483647) + 1 }
+funcion azar(n) {
+    _estado = (_estado * 48271) % 2147483647
+    si (n <= 0) { retornar 0 }
+    retornar _estado % n
+}
+funcion elegir(l) { retornar l[azar(longitud(l))] }
+
+// Una operación sobre lo compartido (m: mapa, l: lista, o: objeto). k es el
+// número de vuelta y h el del hilo.
+funcion operacion() {
+    sea t = azar(22)
+    si (t == 0) { retornar "m[\"h\" + h + \"_\" + k] = k" }
+    si (t == 1) { retornar "m[\"c\" + (k % 50)] = [k, h]" }
+    si (t == 2) { retornar "si (tiene_clave(m, \"c\" + (k % 50))) { quitar_clave(m, \"c\" + (k % 50)) }" }
+    si (t == 3) { retornar "agregar(l, \"x\" + k)" }
+    si (t == 4) { retornar "agregar(l, {\"k\": k, \"h\": h})" }
+    si (t == 5) { retornar "si (longitud(l) > 0) { quitar_ultimo(l) }" }
+    si (t == 6) { retornar "si (longitud(l) > 3) { l[k % longitud(l)] = k }" }
+    si (t == 7) { retornar "si (k % 97 == 0) { leidos = leidos + longitud(claves(m)) }" }
+    si (t == 8) { retornar "si (k % 89 == 0) { para x en l { leidos = leidos + 1 } }" }
+    si (t == 9) { retornar "o.anotar(\"e\" + h + \"_\" + k)" }
+    si (t == 10) { retornar "o.cuenta = o.cuenta + 1" }
+    si (t == 11) { retornar "si (k % 211 == 0) { o.eventos = [] }" }
+    si (t == 12) { retornar "si (k % 131 == 0) { leidos = leidos + longitud(a_texto(m)) }" }
+    si (t == 13) { retornar "si (k % 173 == 0) { leidos = leidos + longitud(json_texto(l)) }" }
+    si (t == 14) { retornar "si (k % 157 == 0) { para c en claves(m) { leidos = leidos + 1 } }" }
+    si (t == 15) { retornar "si (k % 199 == 0 y longitud(l) > 1) { numeros = ordenar(numeros) }" }
+    si (t == 16) { retornar "agregar(numeros, (k * 7919) % 1000)" }
+    si (t == 17) { retornar "si (longitud(numeros) > 500) { numeros = [] }" }
+    si (t == 18) { retornar "o.por_nombre[\"n\" + (k % 200)] = [h, k, \"" + elegir(["ñ", "texto largo para reservar memoria", "🔥"]) + "\"]" }
+    si (t == 19) { retornar "si (k % 61 == 0) { m = copiar_mapa(m) }" }
+    si (t == 20) { retornar "si (k % 67 == 0 y longitud(l) > 10) { l = filtrar(l, funcion(x) { retornar x != nulo }) }" }
+    retornar "intentar { leidos = leidos + longitud(l[k % (longitud(l) + 1)]) } capturar (e) { leidos = leidos + 1 }"
+}
+
+funcion programa() {
+    sea hilos = 2 + azar(5)
+    sea vueltas = elegir([200, 2000, 20000, 60000])
+    sea p = "// Fuzz Lab: " + hilos + " hilos, " + vueltas + " vueltas sobre un mapa, una lista y un objeto compartidos\n"
+    p = p + "sea m = {}\nsea l = []\nsea numeros = []\n"
+    p = p + "clase Registro {\n    sea eventos = []\n    sea por_nombre = {}\n    sea cuenta = 0\n    funcion anotar(n) { agregar(esto.eventos, n)  esto.por_nombre[n] = longitud(esto.eventos) }\n}\n"
+    p = p + "sea o = Registro()\n"
+    p = p + "funcion copiar_mapa(x) { sea r = {}  para c en claves(x) { si (tiene_clave(x, c)) { r[c] = x[c] } }  retornar r }\n"
+    sea h = 0
+    mientras (h < hilos) {
+        p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    para k en rango(0, vueltas) {\n"
+        sea n = 2 + azar(6)
+        sea j = 0
+        mientras (j < n) {
+            p = p + "        intentar { " + operacion() + " } capturar (e) { leidos = leidos + 1 }\n"
+            j = j + 1
+        }
+        si (azar(4) == 0) { p = p + "        si (k % 500 == 0) { dormir(1) }\n" }
+        p = p + "    }\n    retornar leidos\n}\n"
+        h = h + 1
+    }
+    p = p + "sea obra = ["
+    h = 0
+    mientras (h < hilos) { si (h > 0) { p = p + ", " }  p = p + "trabajo" + h  h = h + 1 }
+    p = p + "]\nsea ts = []\n"
+    h = 0
+    mientras (h < hilos) {
+        p = p + "sea n" + h + " = " + h + "\nagregar(ts, tarea(funcion() { retornar obra[n" + h + "](n" + h + ", " + vueltas + ") }))\n"
+        h = h + 1
+    }
+    // el hilo principal también trabaja mientras tanto
+    si (azar(2) == 0) { p = p + "sea propio = obra[0](99, " + (vueltas / 2) + ")\n" }
+    p = p + "sea total = 0\npara t en ts { total = total + esperar(t) }\n"
+    // cuentas finales: las estructuras se pueden recorrer enteras y no tienen huecos
+    p = p + "sea vistos = 0\npara c en claves(m) { si (tiene_clave(m, c) == falso) { mostrar(\"FALLA hilos mapa: clave listada que no está: \" + c) }  vistos = vistos + 1 }\n"
+    p = p + "si (vistos != longitud(m)) { mostrar(\"FALLA hilos mapa: \" + vistos + \" claves recorridas y longitud \" + longitud(m)) }\n"
+    p = p + "sea cuenta_l = 0\npara x en l { cuenta_l = cuenta_l + 1 }\n"
+    p = p + "si (cuenta_l != longitud(l)) { mostrar(\"FALLA hilos lista: \" + cuenta_l + \" elementos recorridos y longitud \" + longitud(l)) }\n"
+    p = p + "sea previo = nulo\npara x en ordenar(numeros) { si (previo != nulo y x < previo) { mostrar(\"FALLA hilos ordenar: \" + previo + \" antes que \" + x) }  previo = x }\n"
+    p = p + "si (longitud(json_texto(o.por_nombre)) < 2) { mostrar(\"FALLA hilos objeto\") }\n"
+    p = p + "mostrar(\"fin \" + longitud(m) + \" \" + longitud(l) + \" \" + o.cuenta)\n"
+    retornar p
+}
+
+sea args = argumentos()
+sea semilla = 1
+si (longitud(args) > 0) { semilla = a_numero(args[0]) }
+sembrar(semilla)
+mostrar(programa())
