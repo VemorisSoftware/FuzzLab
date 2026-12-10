@@ -53,7 +53,7 @@ FIN=$(( $(date +%s) + MINUTOS * 60 ))
 INICIO=$(date +%s)
 
 [ -x "$C" ] || { echo "Falta $C: corre 'make build' primero."; exit 2; }
-for h in ataques_stdlib:ataques generador:generador cruzadas:cruzadas fugas:fugas; do
+for h in ataques_stdlib:ataques generador:generador cruzadas:cruzadas fugas:fugas hilos:hilos; do
     "$C" build "$LAB/${h%%:*}.cfv" -o "$T/${h##*:}" >/dev/null || exit 2
 done
 "$C" build "$LAB/rendimiento.cfv" -o "$T/bench" --release >/dev/null || exit 2
@@ -273,7 +273,7 @@ trabajador() {
     W="$T/w$id"; S="$SALIDA/w$id"
     mkdir -p "$W" "$S/casos"
     : > "$S/fallas.tsv"; : > "$S/pre.tsv"
-    total_stdlib=0; total_prog=0; total_dif=0; total_mut=0; total_fmt=0; total_bytes=0; total_cruz=0
+    total_stdlib=0; total_prog=0; total_dif=0; total_mut=0; total_fmt=0; total_bytes=0; total_cruz=0; total_hilos=0
     n=0
 
     # registrar FIRMA MOTOR TIPO DETALLE ARCHIVO — hasta 3 ejemplos por firma.
@@ -376,6 +376,28 @@ trabajador() {
             fi
         done
 
+        # ── varios hilos sobre el mismo mapa, lista y objeto ─────────────
+        # (hilos.cfv). Falla: una señal, un cuelgue o una estructura rota
+        # ("FALLA hilos …"); un error de C-Forge no lo es. La mitad, con el
+        # recolector en estrés.
+        k=0
+        while [ "$k" -lt 4 ] && quedan; do
+            k=$((k + 1)); s=$((semilla + 500 + k))
+            mkdir -p "$W/h"
+            "$T/hilos" "$s" > "$W/h/prog.cfv"
+            estres=""
+            [ $((s % 2)) -eq 0 ] && estres="CFORGE_GC_ESTRES=1"
+            ejecutar 90 "$W/h" "$W/h/out" "$W/h/err" env $estres "$C" prog.cfv
+            total_hilos=$((total_hilos + 1))
+            if [ -n "$CLAVE" ]; then
+                cp "$W/h/prog.cfv" "$W/h/falla.cfv"
+                registrar "hilos|$CLAVE|$(huella "$W/h/falla.cfv")" hilos "$(nombre_clave "$CLAVE") con varios hilos" "programa con hilos semilla $s ${estres:+(GC en estrés)} $(head -c 120 "$W/h/err" | tr '\n\t' '  ')" "$W/h/falla.cfv"
+            elif grep -q '^FALLA hilos' "$W/h/out"; then
+                cp "$W/h/prog.cfv" "$W/h/falla.cfv"
+                registrar "hilos|estructura|$(huella "$W/h/falla.cfv")" hilos "estructura rota con varios hilos" "programa con hilos semilla $s: $(grep -m1 '^FALLA hilos' "$W/h/out" | head -c 160)" "$W/h/falla.cfv"
+            fi
+        done
+
         # ── mutaciones + formato ─────────────────────────────────────────
         k=0
         while [ "$k" -lt 40 ] && quedan; do
@@ -431,7 +453,7 @@ trabajador() {
         done
         rm -f /tmp/cforge-run-* 2>/dev/null
     done
-    printf '%s %s %s %s %s %s %s %s\n' "$ronda" "$total_stdlib" "$total_cruz" "$total_prog" "$total_dif" "$total_mut" "$total_fmt" "$total_bytes" > "$S/totales"
+    printf '%s %s %s %s %s %s %s %s %s\n' "$ronda" "$total_stdlib" "$total_cruz" "$total_prog" "$total_dif" "$total_mut" "$total_fmt" "$total_bytes" "$total_hilos" > "$S/totales"
 }
 
 regresiones > "$T/regresiones.log" 2>&1 &
@@ -446,8 +468,8 @@ wait
 # ── Unir los resultados de los trabajadores ─────────────────────────────
 cat "$SALIDA"/w*/fallas.tsv >> "$SALIDA/fallas.tsv" 2>/dev/null
 awk -F '\t' '{v[$1]++} v[$1] <= 3' "$SALIDA/fallas.tsv" > "$T/f.tsv" && mv "$T/f.tsv" "$SALIDA/fallas.tsv"
-set -- $(cat "$SALIDA"/w*/totales 2>/dev/null | awk '{for (i = 1; i <= NF; i++) s[i] += $i} END {for (i = 1; i <= 8; i++) printf "%d ", s[i] + 0}')
-rondas=$1; total_stdlib=$2; total_cruz=$3; total_prog=$4; total_dif=$5; total_mut=$6; total_fmt=$7; total_bytes=$8
+set -- $(cat "$SALIDA"/w*/totales 2>/dev/null | awk '{for (i = 1; i <= NF; i++) s[i] += $i} END {for (i = 1; i <= 9; i++) printf "%d ", s[i] + 0}')
+rondas=$1; total_stdlib=$2; total_cruz=$3; total_prog=$4; total_dif=$5; total_mut=$6; total_fmt=$7; total_bytes=$8; total_hilos=$9
 rm -rf "$SALIDA"/w*
 
 # ── Reporte ─────────────────────────────────────────────────────────────
@@ -461,7 +483,7 @@ unicas=$(cut -f1 "$SALIDA/fallas.tsv" | sort -u | wc -l)
     echo "- **Commit de C-Forge:** $(git -C "$RAIZ" rev-parse --short HEAD 2>/dev/null || echo '?')"
     echo "- **Duración:** $DUR min · $PARALELO trabajadores en paralelo · $rondas rondas"
     [ "$rondas" -eq 0 ] && echo "- ⚠️ **Corrida no válida:** los trabajadores no completaron ninguna ronda de ataques."
-    echo "- **Ataques:** $total_stdlib a la stdlib · $total_cruz pruebas cruzadas · $total_prog programas de estrés · $total_dif comparaciones normal/--release · $total_mut mutaciones · $total_fmt pruebas de formato · $total_bytes entradas de bytes"
+    echo "- **Ataques:** $total_stdlib a la stdlib · $total_cruz pruebas cruzadas · $total_prog programas de estrés · $total_hilos programas con varios hilos sobre los mismos datos · $total_dif comparaciones normal/--release · $total_mut mutaciones · $total_fmt pruebas de formato · $total_bytes entradas de bytes"
     echo "- **Fallas únicas:** $unicas"
     if [ -s "$SALIDA/regresiones.tsv" ]; then
         echo "- **Fallas anteriores:** $(grep -c '^arreglada' "$SALIDA/regresiones.tsv") ✅ arregladas · $(grep -c '^sigue' "$SALIDA/regresiones.tsv") 🔴 siguen · $(grep -c '^volvio' "$SALIDA/regresiones.tsv") 🚨 volvieron"
