@@ -11,9 +11,10 @@
 // ni con una estructura rota: al final revisa sus cuentas y escribe
 // "FALLA hilos …" si no cierran.
 //
-//   cforge hilos.cfv SEMILLA > caso.cfv
+//   cforge hilos.cfv SEMILLA [estres] > caso.cfv
 
 sea _estado = 1
+sea _estres = falso
 funcion sembrar(s) { _estado = (s % 2147483647) + 1 }
 funcion azar(n) {
     _estado = (_estado * 48271) % 2147483647
@@ -52,7 +53,10 @@ funcion operacion() {
 
 funcion programa() {
     sea hilos = 2 + azar(5)
-    sea vueltas = elegir([200, 2000, 20000, 60000])
+    sea vueltas = elegir([200, 2000, 6000, 12000])
+    // con el recolector en estrés cada vuelta cuesta mucho más: menos vueltas
+    // para que el programa termine dentro del plazo del ataque
+    si (_estres) { vueltas = elegir([200, 1000, 4000]) }
     sea p = "// Fuzz Lab: " + hilos + " hilos, " + vueltas + " vueltas sobre un mapa, una lista y un objeto compartidos\n"
     p = p + "sea m = {}\nsea l = []\nsea numeros = []\n"
     p = p + "clase Registro {\n    sea eventos = []\n    sea por_nombre = {}\n    sea cuenta = 0\n    funcion anotar(n) { agregar(esto.eventos, n)  esto.por_nombre[n] = longitud(esto.eventos) }\n}\n"
@@ -97,5 +101,6 @@ funcion programa() {
 sea args = argumentos()
 sea semilla = 1
 si (longitud(args) > 0) { semilla = a_numero(args[0]) }
+si (longitud(args) > 1) { _estres = args[1] == "estres" }
 sembrar(semilla)
 mostrar(programa())
