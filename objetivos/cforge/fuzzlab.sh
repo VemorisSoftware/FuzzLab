@@ -384,9 +384,9 @@ trabajador() {
         while [ "$k" -lt 4 ] && quedan; do
             k=$((k + 1)); s=$((semilla + 500 + k))
             mkdir -p "$W/h"
-            "$T/hilos" "$s" > "$W/h/prog.cfv"
-            estres=""
-            [ $((s % 2)) -eq 0 ] && estres="CFORGE_GC_ESTRES=1"
+            estres=""; modo=""
+            [ $((s % 2)) -eq 0 ] && { estres="CFORGE_GC_ESTRES=1"; modo="estres"; }
+            "$T/hilos" "$s" $modo > "$W/h/prog.cfv"
             ejecutar 90 "$W/h" "$W/h/out" "$W/h/err" env $estres "$C" prog.cfv
             total_hilos=$((total_hilos + 1))
             if [ -n "$CLAVE" ]; then
