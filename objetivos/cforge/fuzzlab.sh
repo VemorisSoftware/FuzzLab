@@ -44,6 +44,12 @@ PARALELO=${PARALELO:-$NUCLEOS}
 [ "$PARALELO" -gt 4 ] && PARALELO=4
 [ "$PARALELO" -lt 1 ] && PARALELO=1
 MEMORIA_KB=${MEMORIA_KB:-3000000}      # tope de memoria virtual por programa
+PROCESOS=${PROCESOS:-4096}             # tope de procesos e hilos por programa
+# Copia compilada de la versión ANTERIOR de C-Forge (opcional). Sirve para
+# una sola cosa: saber si un fallo dentro de una biblioteca externa ya
+# ocurría igual antes (ver externa_conocida). Sin ella, ese fallo bloquea.
+ANTERIOR=""
+[ -n "${CFORGE_ANTERIOR:-}" ] && [ -x "$CFORGE_ANTERIOR/cforge" ] && ANTERIOR=$(cd "$CFORGE_ANTERIOR" && pwd)
 
 mkdir -p "$SALIDA/casos"
 SALIDA=$(cd "$SALIDA" && pwd)
@@ -69,13 +75,38 @@ arbol() {
 }
 tics() { for p in "$@"; do awk '{print $14 + $15}' "/proc/$p/stat" 2>/dev/null; done | awk '{s += $1} END {print s + 0}'; }
 
+# externa_conocida FUENTE CARPETA ARCHIVO ERRORES LIMITE → 0 si el fallo que
+# se acaba de ver NO bloquea la publicación. Solo cuando se cumplen todas:
+#   1. C-Forge informó que el fallo ocurrió "dentro de una función de C
+#      (extern)": no es del runtime (un fallo del runtime bloquea siempre);
+#   2. el programa no viene de tests/ffi (las funciones de C de las pruebas
+#      de C-Forge: bloquean siempre);
+#   3. hay una versión anterior (CFORGE_ANTERIOR) y con ella el mismo
+#      programa, con los mismos límites, también termina con una señal.
+# Si es un fallo nuevo, o no hay con qué comparar, bloquea.
+externa_conocida() {
+    _fuente=$1; _carpeta=$2; _arch=$3; _errores=$4; _limite=$5
+    grep -q 'dentro de una función de C (extern)\|inside a C function (extern)' "$_errores" || return 1
+    case "$_fuente" in */tests/ffi/*) return 1 ;; esac
+    [ -n "$ANTERIOR" ] || return 1
+    _c0=$CODIGO; _k0=$CLAVE
+    ejecutar "$_limite" "$_carpeta" "$_carpeta/ant.out" "$_carpeta/ant.err" env CFORGE_STDLIB="$ANTERIOR/stdlib" "$ANTERIOR/cforge" "$_arch"
+    _kant=$CLAVE
+    CODIGO=$_c0; CLAVE=$_k0
+    case "$_kant" in ""|lento|bloqueo) return 1 ;; esac
+    return 0
+}
+
 # ejecutar LIMITE CARPETA SALIDA ERRORES CMD… → CODIGO y CLAVE
 #   CLAVE: "" (no es falla), bloqueo, lento, abort, fpe, memoria, segfault, senalN
 ejecutar() {
     _lim=$1; _dir=$2; _out=$3; _err=$4; shift 4
     _marca="$_out.cuelgue"
     rm -f "$_marca"
-    (cd "$_dir" && ulimit -v "$MEMORIA_KB" 2>/dev/null; exec "$@" > "$_out" 2> "$_err") &
+    # Cada programa corre con límite de memoria, de procesos y de tiempo
+    # (el vigilante de abajo). Agotarlos tiene que dar un error de C-Forge
+    # ("sin memoria", recursión sin fin…): una señal es una falla.
+    (cd "$_dir" && ulimit -v "$MEMORIA_KB" 2>/dev/null; ulimit -u "$PROCESOS" 2>/dev/null; exec "$@" > "$_out" 2> "$_err") &
     _pid=$!
     (
         sleep "$_lim"
@@ -436,6 +467,19 @@ trabajador() {
             fi
 
             ejecutar 20 "$W/m" "$W/m/o" "$W/m/e" "$C" mut.cfv
+            if [ -n "$CLAVE" ] && [ "$CLAVE" != lento ] && [ "$CLAVE" != bloqueo ] && externa_conocida "$src" "$W/m" mut.cfv "$W/m/e" 20; then
+                # Fallo dentro de una biblioteca externa que la versión
+                # anterior también tiene: no bloquea, pero queda en el
+                # reporte, en su propia sección, con el programa guardado.
+                ne=$(ls "$SALIDA/casos" 2>/dev/null | grep -c "^w$id-externa-")
+                if [ "$ne" -lt 5 ]; then
+                    cp "$W/m/mut.cfv" "$SALIDA/casos/w$id-externa-$((ne + 1)).cfv"
+                    printf '%s\t%s\t%s\n' "$(nombre_clave "$CLAVE")" "mutación de $(basename "$src") (semilla $s): $(grep -m1 'C-Forge\]' "$W/m/e" | head -c 160)" "casos/w$id-externa-$((ne + 1)).cfv" >> "$SALIDA/externas.tsv"
+                else
+                    printf '%s\t%s\t%s\n' "$(nombre_clave "$CLAVE")" "mutación de $(basename "$src") (semilla $s)" "" >> "$SALIDA/externas.tsv"
+                fi
+                CLAVE=""
+            fi
             if [ -n "$CLAVE" ] && [ "$CLAVE" != lento ] && [ "$CLAVE" != bloqueo ]; then
                 cp "$W/m/mut.cfv" "$W/m/falla.cfv"
                 falla_programa mutaciones "$W/m/falla.cfv" run "$CLAVE" 20 "$(nombre_clave "$CLAVE") al ejecutar · mutación de $(basename "$src") (semilla $s) $(head -c 120 "$W/m/e" | tr '\n\t' '  ')" "ejecucion|$CLAVE|$(basename "$src")"
@@ -485,6 +529,15 @@ unicas=$(cut -f1 "$SALIDA/fallas.tsv" | sort -u | wc -l)
     [ "$rondas" -eq 0 ] && echo "- ⚠️ **Corrida no válida:** los trabajadores no completaron ninguna ronda de ataques."
     echo "- **Ataques:** $total_stdlib a la stdlib · $total_cruz pruebas cruzadas · $total_prog programas de estrés · $total_hilos programas con varios hilos sobre los mismos datos · $total_dif comparaciones normal/--release · $total_mut mutaciones · $total_fmt pruebas de formato · $total_bytes entradas de bytes"
     echo "- **Fallas únicas:** $unicas"
+    externas=0
+    [ -s "$SALIDA/externas.tsv" ] && externas=$(wc -l < "$SALIDA/externas.tsv" | tr -d ' ')
+    echo "- **Fallos dentro de bibliotecas externas (no bloquean):** $externas"
+    echo "- **Límites por programa:** $((MEMORIA_KB / 1000)) MB de memoria · $PROCESOS procesos · tiempo según el ataque (20 a 90 s)"
+    if [ -n "$ANTERIOR" ]; then
+        echo "- **Versión anterior para comparar:** $("$ANTERIOR/cforge" --version 2>/dev/null | head -1)"
+    else
+        echo "- **Versión anterior para comparar:** ninguna (un fallo dentro de una biblioteca externa bloquea)"
+    fi
     if [ -s "$SALIDA/regresiones.tsv" ]; then
         echo "- **Fallas anteriores:** $(grep -c '^arreglada' "$SALIDA/regresiones.tsv") ✅ arregladas · $(grep -c '^sigue' "$SALIDA/regresiones.tsv") 🔴 siguen · $(grep -c '^volvio' "$SALIDA/regresiones.tsv") 🚨 volvieron"
     fi
@@ -529,6 +582,20 @@ unicas=$(cut -f1 "$SALIDA/fallas.tsv" | sort -u | wc -l)
             case "$estado" in arreglada) e="✅ arreglada" ;; volvio) e="🚨 volvió a fallar" ;; *) e="🔴 sigue" ;; esac
             echo "| $e | $motor | $tipo | $cuantas | $corridas |"
         done
+    fi
+    echo
+    echo "## Fallos dentro de bibliotecas externas"
+    echo
+    echo "Un fallo dentro de una biblioteca de C de terceros (SDL…) no bloquea la publicación solo si la versión anterior de C-Forge falla igual con el mismo programa y los mismos límites. Si es nuevo, si ocurre en el runtime de C-Forge o en \`tests/ffi\`, es una falla y está arriba."
+    echo
+    if [ -s "$SALIDA/externas.tsv" ]; then
+        echo "| Qué pasó | Dónde | Programa |"
+        echo "|---|---|---|"
+        while IFS="$(printf '\t')" read -r tipo detalle archivo; do
+            echo "| $tipo | $(echo "$detalle" | tr '|' '/') | ${archivo:+\`$archivo\`} |"
+        done < "$SALIDA/externas.tsv"
+    else
+        echo "Ninguno en esta corrida."
     fi
     echo
     echo "## ⚡ Rendimiento: C-Forge contra los demás lenguajes"

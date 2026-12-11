@@ -40,6 +40,23 @@ Laboratorio de ataques automáticos de Vemoris. Bombardea nuestros proyectos con
 - **Sin procesos zombis:** al cortar un programa se cierra todo su árbol de procesos.
 - **En paralelo:** varios trabajadores a la vez (uno por núcleo, hasta 4), con tope de memoria por programa.
 
+## Límites y fallos en bibliotecas externas
+
+- Cada programa atacado corre con **límite de memoria** (`MEMORIA_KB`, 3 GB),
+  **de procesos** (`PROCESOS`, 4096) y **de tiempo** (20 a 90 s según el
+  ataque). Agotarlos tiene que dar un error de C-Forge (`sin memoria`,
+  recursión sin fin…): una señal del sistema es una falla.
+- Un fallo **dentro del runtime de C-Forge** o en un programa de `tests/ffi`
+  **bloquea siempre**.
+- Un fallo **dentro de una biblioteca de C de terceros** (SDL, por ejemplo;
+  C-Forge lo informa como «dentro de una función de C (extern)») deja de
+  bloquear **solo si la versión anterior falla igual** con el mismo programa
+  y los mismos límites. Para eso se pasa `CFORGE_ANTERIOR=/ruta/a/la/versión/anterior`
+  (una copia compilada). Si el fallo es nuevo, o no se pasó una versión
+  anterior, bloquea.
+- Esos fallos **siempre aparecen en el reporte**, en la sección «Fallos
+  dentro de bibliotecas externas», con el programa guardado en `casos/`.
+
 ## Cómo funciona
 
 - Corre cada 6 horas, en tandas de 5,5 horas, sobre la última versión de `main` de C-Forge.
