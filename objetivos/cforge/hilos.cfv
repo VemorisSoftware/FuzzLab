@@ -1,15 +1,21 @@
 // objetivos/cforge/hilos.cfv — Fuzz Lab de Vemoris.
 //
-// Escribe en la salida un programa C-Forge en el que varios hilos modifican
-// A LA VEZ el mismo mapa, la misma lista y el mismo objeto, con operaciones
-// elegidas al azar (insertar, quitar, ordenar, recorrer, vaciar, cambiar
-// campos). Las tareas llaman a través de una lista de funciones para que el
-// compilador no rechace la carrera: se ataca la ejecución.
+// Escribe en la salida un programa C-Forge con varios hilos corriendo en
+// paralelo. Desde la 6.25, a otro hilo solo cruza lo congelado, lo copiado
+// (canales) o lo que va en protegido. El programa hace dos cosas a la vez:
 //
-// El programa puede terminar con un error de C-Forge (un índice que otro
-// hilo quitó, por ejemplo), pero nunca con una señal del sistema, colgado,
-// ni con una estructura rota: al final revisa sus cuentas y escribe
-// "FALLA hilos …" si no cierran.
+//   - Lo permitido, a toda velocidad: leer una estructura congelada entre
+//     todos, cada hilo con sus propios datos, mapas, listas y objetos en
+//     protegido, canales con copias. Al final las cuentas tienen que cerrar
+//     exactas: si no, escribe "FALLA hilos …".
+//   - Lo prohibido, por todos los caminos que el compilador no ve (las
+//     tareas llaman a través de una lista de funciones): modificar lo
+//     congelado, leer o asignar una global sin congelar, lanzar una tarea
+//     con una lista sin congelar, sacar una referencia de un protegido.
+//     Cada intento tiene que dar un error de C-Forge: si pasa, "FALLA hilos …".
+//
+// Nunca puede terminar con una señal del sistema, colgado ni con una
+// estructura rota.
 //
 //   cforge hilos.cfv SEMILLA [estres] > caso.cfv
 
@@ -23,78 +29,119 @@ funcion azar(n) {
 }
 funcion elegir(l) { retornar l[azar(longitud(l))] }
 
-// Una operación sobre lo compartido (m: mapa, l: lista, o: objeto). k es el
-// número de vuelta y h el del hilo.
-funcion operacion() {
-    sea t = azar(22)
-    si (t == 0) { retornar "m[\"h\" + h + \"_\" + k] = k" }
-    si (t == 1) { retornar "m[\"c\" + (k % 50)] = [k, h]" }
-    si (t == 2) { retornar "si (tiene_clave(m, \"c\" + (k % 50))) { quitar_clave(m, \"c\" + (k % 50)) }" }
-    si (t == 3) { retornar "agregar(l, \"x\" + k)" }
-    si (t == 4) { retornar "agregar(l, {\"k\": k, \"h\": h})" }
-    si (t == 5) { retornar "si (longitud(l) > 0) { quitar_ultimo(l) }" }
-    si (t == 6) { retornar "si (longitud(l) > 3) { l[k % longitud(l)] = k }" }
-    si (t == 7) { retornar "si (k % 97 == 0) { leidos = leidos + longitud(claves(m)) }" }
-    si (t == 8) { retornar "si (k % 89 == 0) { para x en l { leidos = leidos + 1 } }" }
-    si (t == 9) { retornar "o.anotar(\"e\" + h + \"_\" + k)" }
-    si (t == 10) { retornar "o.cuenta = o.cuenta + 1" }
-    si (t == 11) { retornar "si (k % 211 == 0) { o.eventos = [] }" }
-    si (t == 12) { retornar "si (k % 131 == 0) { leidos = leidos + longitud(a_texto(m)) }" }
-    si (t == 13) { retornar "si (k % 173 == 0) { leidos = leidos + longitud(json_texto(l)) }" }
-    si (t == 14) { retornar "si (k % 157 == 0) { para c en claves(m) { leidos = leidos + 1 } }" }
-    si (t == 15) { retornar "si (k % 199 == 0 y longitud(l) > 1) { numeros = ordenar(numeros) }" }
-    si (t == 16) { retornar "agregar(numeros, (k * 7919) % 1000)" }
-    si (t == 17) { retornar "si (longitud(numeros) > 500) { numeros = [] }" }
-    si (t == 18) { retornar "o.por_nombre[\"n\" + (k % 200)] = [h, k, \"" + elegir(["ñ", "texto largo para reservar memoria", "🔥"]) + "\"]" }
-    si (t == 19) { retornar "si (k % 61 == 0) { m = copiar_mapa(m) }" }
-    si (t == 20) { retornar "si (k % 67 == 0 y longitud(l) > 10) { l = filtrar(l, funcion(x) { retornar x != nulo }) }" }
-    retornar "intentar { leidos = leidos + longitud(l[k % (longitud(l) + 1)]) } capturar (e) { leidos = leidos + 1 }"
+// Una operación permitida dentro de trabajoN(h, vueltas). Usa k (vuelta),
+// h (hilo), propio (lista del hilo), leidos y las cuentas c_m, c_l, c_q,
+// c_o, c_n, c_e (lo que este hilo hizo en cada protegido y en el canal).
+funcion permitida(i) {
+    sea t = azar(20)
+    si (t == 0) { retornar "leidos = leidos + base[\"filas\"][k % " + _filas + "][\"v\"]" }
+    si (t == 1) { retornar "leidos = leidos + longitud(base[\"filas\"][(k * 7) % " + _filas + "][\"tags\"])" }
+    si (t == 2) { retornar "leidos = leidos + base[\"filas\"][(k * 13) % " + _filas + "][\"p\"].x" }
+    si (t == 3) { retornar "si (k % 211 == 0) { para f en base[\"filas\"] { leidos = leidos + f[\"v\"] } }" }
+    si (t == 4) { retornar "agregar(propio, {\"k\": k, \"h\": h, \"t\": \"" + elegir(["ñ", "texto largo para reservar memoria", "🔥"]) + "\" + k})" }
+    si (t == 5) { retornar "si (longitud(propio) > 400) { propio = [] }" }
+    si (t == 6) { retornar "si (longitud(propio) > 3) { propio[k % longitud(propio)] = [k, h] }" }
+    si (t == 7) { retornar "con_bloqueo(pm, funcion(m) { m[\"h\" + h + \"_" + i + "_\" + k] = [k, h] })  c_m = c_m + 1" }
+    si (t == 8) { retornar "con_bloqueo(pl, funcion(l) { agregar(l, {\"k\": k, \"h\": h}) })  c_l = c_l + 1" }
+    si (t == 9) { retornar "c_q = c_q + con_bloqueo(pl, funcion(l) { si (longitud(l) > 0) { quitar_ultimo(l)  retornar 1 }  retornar 0 })" }
+    si (t == 10) { retornar "con_bloqueo(po, funcion(o) { o.anotar(\"e\" + h + \"_" + i + "_\" + k) })  c_o = c_o + 1" }
+    si (t == 11) { retornar "con_bloqueo(pn, funcion(v) { retornar v + 1 })  c_n = c_n + 1" }
+    si (t == 12) { retornar "si (k % 3 == 0) { canal_enviar(ch, [h, k, \"m\" + k])  c_e = c_e + 1 }" }
+    si (t == 13) { retornar "si (k % 97 == 0) { leidos = leidos + longitud(json_texto(propio)) }" }
+    si (t == 14) { retornar "si (k % 131 == 0) { leidos = leidos + longitud(ordenar(mapear(propio, funcion(x) { retornar longitud(a_texto(x)) }))) }" }
+    si (t == 15) { retornar "si (k % 157 == 0) { leidos = leidos + con_bloqueo(pm, funcion(m) { retornar longitud(claves(m)) }) }" }
+    si (t == 16) { retornar "si (k % 173 == 0) { sea c = valor_protegido(pl)  agregar(c, 1)  leidos = leidos + longitud(c) }" }
+    si (t == 17) { retornar "si (k % 61 == 0) { sea mia = copiar(base[\"filas\"][k % " + _filas + "])  mia[\"v\"] = k  agregar(mia[\"tags\"], \"x\")  leidos = leidos + longitud(mia[\"tags\"]) }" }
+    si (t == 18) { retornar "si (k % 89 == 0) { con_bloqueo(pm, funcion(m) { m[\"propio\" + h] = propio }) }" }
+    retornar "si (k % 113 == 0) { leidos = leidos + esperar(tarea(funcion() { retornar base[\"filas\"][7][\"v\"] })) }"
 }
+
+// Un intento prohibido: tiene que dar un error. Si pasa, queda "FALLA hilos".
+funcion prohibida() {
+    sea t = azar(12)
+    sea que = ""
+    sea op = ""
+    si (t == 0) { que = "se agregó a una lista congelada"  op = "ayuda[0](base[\"filas\"], k)" }
+    si (t == 1) { que = "se cambió un mapa congelado"  op = "ayuda[1](base[\"filas\"][k % " + _filas + "], \"v\", k)" }
+    si (t == 2) { que = "se cambió un objeto congelado"  op = "ayuda[2](base[\"filas\"][k % " + _filas + "][\"p\"], k)" }
+    si (t == 3) { que = "un método modificó un objeto congelado"  op = "ayuda[3](base[\"filas\"][k % " + _filas + "][\"p\"])" }
+    si (t == 4) { que = "una tarea leyó una global sin congelar"  op = "leidos = leidos + ayuda[8]()" }
+    si (t == 5) { que = "una tarea asignó una global"  op = "ayuda[9](k)" }
+    si (t == 6) { que = "una lista sin congelar cruzó a una tarea"  op = "ayuda[5](propio)" }
+    si (t == 7) { que = "una tarea modificó un mapa suelto"  op = "ayuda[7](h, k)" }
+    si (t == 8) { que = "se quitó de una lista congelada"  op = "ayuda[4](base[\"filas\"][k % " + _filas + "][\"tags\"])" }
+    si (t == 9) { que = "se modificó una tarea a mano"  op = "sea tt = tarea(funcion() { retornar 1 })  esperar(tt)  tt[\"resultado\"] = k" }
+    si (t == 10) { que = "una tarea leyó una global que el programa modifica"  op = "leidos = leidos + ayuda[10]()" }
+    si (t == 11) { que = "paralelo compartió listas sin congelar"  op = "ayuda[6](propio)" }
+    retornar "si (k % " + elegir([37, 53, 71, 101]) + " == 0) { intentar { " + op + "  mostrar(\"FALLA hilos: " + que + "\") } capturar (e) { errores = errores + 1 } }"
+}
+
+sea _filas = 50
 
 funcion programa() {
     sea hilos = 2 + azar(5)
-    sea vueltas = elegir([200, 2000, 6000, 12000])
+    sea vueltas = elegir([200, 1500, 4000, 8000])
     // con el recolector en estrés cada vuelta cuesta mucho más: menos vueltas
     // para que el programa termine dentro del plazo del ataque
-    si (_estres) { vueltas = elegir([200, 1000, 4000]) }
-    sea p = "// Fuzz Lab: " + hilos + " hilos, " + vueltas + " vueltas sobre un mapa, una lista y un objeto compartidos\n"
-    p = p + "sea m = {}\nsea l = []\nsea numeros = []\n"
-    p = p + "clase Registro {\n    sea eventos = []\n    sea por_nombre = {}\n    sea cuenta = 0\n    funcion anotar(n) { agregar(esto.eventos, n)  esto.por_nombre[n] = longitud(esto.eventos) }\n}\n"
-    p = p + "sea o = Registro()\n"
-    p = p + "funcion copiar_mapa(x) { sea r = {}  para c en claves(x) { si (tiene_clave(x, c)) { r[c] = x[c] } }  retornar r }\n"
+    si (_estres) { vueltas = elegir([100, 400, 1200]) }
+    _filas = elegir([8, 50, 400])
+    sea p = "// Fuzz Lab: " + hilos + " hilos en paralelo, " + vueltas + " vueltas: lo congelado, lo propio, protegido y canales\n"
+    p = p + "clase Punto {\n    sea x = 0\n    sea y = 0\n    funcion mover(d) { esto.x = esto.x + d }\n}\n"
+    p = p + "clase Registro {\n    sea eventos = []\n    sea por_nombre = {}\n    sea cuenta = 0\n    funcion anotar(n) { agregar(esto.eventos, n)  esto.por_nombre[n] = longitud(esto.eventos)  esto.cuenta = esto.cuenta + 1 }\n}\n"
+    p = p + "funcion crear(n) {\n    sea filas = []\n    para i en rango(0, n) {\n        sea q = Punto()\n        q.x = i\n        agregar(filas, {\"v\": i, \"p\": q, \"tags\": [\"a\" + i, \"b\" + i, [i]]})\n    }\n    sea r = {\"filas\": filas}\n    r[\"yo\"] = r\n    retornar r\n}\n"
+    p = p + "sea base = congelar(crear(" + _filas + "))\n"
+    p = p + "sea pm = protegido({})\nsea pl = protegido([])\nsea po = protegido(Registro())\nsea pn = protegido(0)\nsea ch = canal_nuevo(" + elegir([1, 8, 64]) + ")\n"
+    p = p + "sea suelta = [1, 2, 3]\nsea suelto_m = {}\nsea marca_global = 0\n"
+    // lo prohibido va a través de esta lista de funciones: así el compilador
+    // no lo ve y lo tiene que frenar la ejecución
+    p = p + "funcion a_agregar(x, v) { agregar(x, v) }\nfuncion a_fijar(x, c, v) { x[c] = v }\nfuncion a_campo(x, v) { x.x = v }\nfuncion a_mover(x) { x.mover(1) }\nfuncion a_quitar(x) { quitar_ultimo(x) }\n"
+    p = p + "funcion a_lanzar(d) { retornar esperar(tarea(funcion() { retornar longitud(d) })) }\nfuncion a_paralelo(d) { retornar paralelo(funcion(x) { retornar longitud(x) }, [d, d]) }\n"
+    p = p + "funcion a_suelto(h, k) { suelto_m[\"h\" + h] = k }\nfuncion a_leer() { retornar longitud(suelta) }\nfuncion a_asignar(k) { marca_global = k }\nfuncion a_marca() { retornar marca_global }\n"
+    p = p + "sea ayuda = congelar([a_agregar, a_fijar, a_campo, a_mover, a_quitar, a_lanzar, a_paralelo, a_suelto, a_leer, a_asignar, a_marca])\n"
     sea h = 0
     mientras (h < hilos) {
-        p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    para k en rango(0, vueltas) {\n"
-        sea n = 2 + azar(6)
+        p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    sea errores = 0\n    sea propio = []\n    sea c_m = 0\n    sea c_l = 0\n    sea c_q = 0\n    sea c_o = 0\n    sea c_n = 0\n    sea c_e = 0\n    para k en rango(0, vueltas) {\n"
+        sea n = 3 + azar(6)
         sea j = 0
         mientras (j < n) {
-            p = p + "        intentar { " + operacion() + " } capturar (e) { leidos = leidos + 1 }\n"
+            si (azar(4) == 0) { p = p + "        " + prohibida() + "\n" } sino { p = p + "        " + permitida(j) + "\n" }
             j = j + 1
         }
         si (azar(4) == 0) { p = p + "        si (k % 500 == 0) { dormir(1) }\n" }
-        p = p + "    }\n    retornar leidos\n}\n"
+        p = p + "    }\n    retornar [c_m, c_l, c_q, c_o, c_n, c_e, leidos, errores]\n}\n"
         h = h + 1
     }
-    p = p + "sea obra = ["
+    p = p + "sea obra = congelar(["
     h = 0
     mientras (h < hilos) { si (h > 0) { p = p + ", " }  p = p + "trabajo" + h  h = h + 1 }
-    p = p + "]\nsea ts = []\n"
+    p = p + "])\n"
+    // quien recibe del canal: cuenta los mensajes hasta el aviso de fin
+    p = p + "sea receptor = tarea(funcion() {\n    sea n = 0\n    sea seguir = verdadero\n    mientras (seguir) {\n        sea msg = canal_recibir(ch)\n        si (msg == nulo o msg[0] < 0) { seguir = falso } sino {\n            si (msg[2] != \"m\" + msg[1]) { mostrar(\"FALLA hilos canal: mensaje dañado\") }\n            agregar(msg, 1)\n            n = n + 1\n        }\n    }\n    retornar n\n})\n"
+    p = p + "sea ts = []\n"
     h = 0
     mientras (h < hilos) {
         p = p + "sea n" + h + " = " + h + "\nagregar(ts, tarea(funcion() { retornar obra[n" + h + "](n" + h + ", " + vueltas + ") }))\n"
         h = h + 1
     }
-    // el hilo principal también trabaja mientras tanto
-    si (azar(2) == 0) { p = p + "sea propio = obra[0](99, " + (vueltas / 2) + ")\n" }
-    p = p + "sea total = 0\npara t en ts { total = total + esperar(t) }\n"
-    // cuentas finales: las estructuras se pueden recorrer enteras y no tienen huecos
-    p = p + "sea vistos = 0\npara c en claves(m) { si (tiene_clave(m, c) == falso) { mostrar(\"FALLA hilos mapa: clave listada que no está: \" + c) }  vistos = vistos + 1 }\n"
-    p = p + "si (vistos != longitud(m)) { mostrar(\"FALLA hilos mapa: \" + vistos + \" claves recorridas y longitud \" + longitud(m)) }\n"
-    p = p + "sea cuenta_l = 0\npara x en l { cuenta_l = cuenta_l + 1 }\n"
-    p = p + "si (cuenta_l != longitud(l)) { mostrar(\"FALLA hilos lista: \" + cuenta_l + \" elementos recorridos y longitud \" + longitud(l)) }\n"
-    p = p + "sea previo = nulo\npara x en ordenar(numeros) { si (previo != nulo y x < previo) { mostrar(\"FALLA hilos ordenar: \" + previo + \" antes que \" + x) }  previo = x }\n"
-    p = p + "si (longitud(json_texto(o.por_nombre)) < 2) { mostrar(\"FALLA hilos objeto\") }\n"
-    p = p + "mostrar(\"fin \" + longitud(m) + \" \" + longitud(l) + \" \" + o.cuenta)\n"
+    // el hilo principal, mientras tanto, modifica lo suyo (las globales
+    // sueltas, que ninguna tarea puede tocar) y también usa los protegidos
+    p = p + "sea m_n = 0\npara k en rango(0, " + vueltas + ") {\n    agregar(suelta, k)\n    suelto_m[\"k\" + (k % 100)] = [k]\n    marca_global = k\n    si (longitud(suelta) > 300) { suelta = [k] }\n    si (k % 7 == 0) { con_bloqueo(pn, funcion(v) { retornar v + 1 })  m_n = m_n + 1 }\n    si (k % 149 == 0) { intentar { ayuda[0](base[\"filas\"], k)  mostrar(\"FALLA hilos: el principal modificó lo congelado\") } capturar (e) { } }\n}\n"
+    p = p + "sea suma = [0, 0, 0, 0, 0, 0, 0, 0]\npara t en ts {\n    sea r = esperar(t)\n    para i en rango(0, 8) { suma[i] = suma[i] + r[i] }\n}\n"
+    p = p + "canal_enviar(ch, [0 - 1, 0, \"fin\"])\nsea recibidos = esperar(receptor)\n"
+    p = p + "funcion cierra(que, obtenido, esperado) { si (obtenido != esperado) { mostrar(\"FALLA hilos \" + que + \": \" + obtenido + \" y se esperaba \" + esperado) } }\n"
+    p = p + "sea propias = con_bloqueo(pm, funcion(m) { sea n = 0  para c en claves(m) { si (texto_empieza_con(c, \"propio\")) { n = n + 1 } }  retornar n })\n"
+    p = p + "cierra(\"mapa protegido\", con_bloqueo(pm, funcion(m) { retornar longitud(m) }) - propias, suma[0])\n"
+    p = p + "cierra(\"lista protegida\", con_bloqueo(pl, funcion(l) { retornar longitud(l) }), suma[1] - suma[2])\n"
+    p = p + "cierra(\"objeto protegido\", con_bloqueo(po, funcion(o) { retornar o.cuenta }), suma[3])\n"
+    p = p + "cierra(\"eventos del objeto\", con_bloqueo(po, funcion(o) { retornar longitud(o.eventos) }), suma[3])\n"
+    p = p + "cierra(\"nombres del objeto\", con_bloqueo(po, funcion(o) { retornar longitud(o.por_nombre) }), suma[3])\n"
+    p = p + "cierra(\"contador protegido\", valor_protegido(pn), suma[4] + m_n)\n"
+    p = p + "cierra(\"mensajes del canal\", recibidos, suma[5])\n"
+    p = p + "cierra(\"lo congelado\", longitud(base[\"filas\"]), " + _filas + ")\n"
+    p = p + "sea v_base = 0\npara f en base[\"filas\"] { v_base = v_base + f[\"v\"] + f[\"p\"].x + longitud(f[\"tags\"]) }\n"
+    p = p + "cierra(\"valores de lo congelado\", v_base, " + (_filas * (_filas - 1) + 3 * _filas) + ")\n"
+    p = p + "sea vistos = 0\ncon_bloqueo(pm, funcion(m) { para c en claves(m) { si (tiene_clave(m, c) == falso) { mostrar(\"FALLA hilos mapa: clave listada que no está: \" + c) }  vistos = vistos + 1 } })\n"
+    p = p + "mostrar(\"fin \" + suma[0] + \" \" + suma[1] + \" \" + suma[3] + \" \" + suma[4] + \" \" + recibidos + \" errores \" + suma[7])\n"
     retornar p
 }
 
