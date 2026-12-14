@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/ataques_stdlib.cfv — Fuzz Lab de Vemoris.
 //
 // Ataca los analizadores y descompresores de la biblioteca estándar con

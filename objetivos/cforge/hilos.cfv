@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/hilos.cfv — Fuzz Lab de Vemoris.
 //
 // Escribe en la salida un programa C-Forge con varios hilos corriendo en
@@ -73,7 +74,7 @@ funcion prohibida() {
     si (t == 6) { que = "una lista sin congelar cruzó a una tarea"  op = "ayuda[5](propio)" }
     si (t == 7) { que = "una tarea modificó un mapa suelto"  op = "ayuda[7](h, k)" }
     si (t == 8) { que = "se quitó de una lista congelada"  op = "ayuda[4](base[\"filas\"][k % " + _filas + "][\"tags\"])" }
-    si (t == 9) { que = "se modificó una tarea a mano"  op = "sea tt = tarea(funcion() { retornar 1 })  esperar(tt)  tt[\"resultado\"] = k" }
+    si (t == 9) { que = "se modificó una tarea a mano"  op = "sea tt = tarea(funcion() { retornar 1 })  esperar(tt)  ayuda[11](tt, k)" }
     si (t == 10) { que = "una tarea leyó una global que el programa modifica"  op = "leidos = leidos + ayuda[10]()" }
     si (t == 11) { que = "paralelo compartió listas sin congelar"  op = "ayuda[6](propio)" }
     retornar "si (k % " + elegir([37, 53, 71, 101]) + " == 0) { intentar { " + op + "  mostrar(\"FALLA hilos: " + que + "\") } capturar (e) { errores = errores + 1 } }"
@@ -99,8 +100,8 @@ funcion programa() {
     // no lo ve y lo tiene que frenar la ejecución
     p = p + "funcion a_agregar(x, v) { agregar(x, v) }\nfuncion a_fijar(x, c, v) { x[c] = v }\nfuncion a_campo(x, v) { x.x = v }\nfuncion a_mover(x) { x.mover(1) }\nfuncion a_quitar(x) { quitar_ultimo(x) }\n"
     p = p + "funcion a_lanzar(d) { retornar esperar(tarea(funcion() { retornar longitud(d) })) }\nfuncion a_paralelo(d) { retornar paralelo(funcion(x) { retornar longitud(x) }, [d, d]) }\n"
-    p = p + "funcion a_suelto(h, k) { suelto_m[\"h\" + h] = k }\nfuncion a_leer() { retornar longitud(suelta) }\nfuncion a_asignar(k) { marca_global = k }\nfuncion a_marca() { retornar marca_global }\n"
-    p = p + "sea ayuda = congelar([a_agregar, a_fijar, a_campo, a_mover, a_quitar, a_lanzar, a_paralelo, a_suelto, a_leer, a_asignar, a_marca])\n"
+    p = p + "funcion a_suelto(h, k) { suelto_m[\"h\" + h] = k }\nfuncion a_leer() { retornar longitud(suelta) }\nfuncion a_asignar(k) { marca_global = k }\nfuncion a_marca() { retornar marca_global }\nfuncion a_tocar(t, k) { t[\"resultado\"] = k }\n"
+    p = p + "sea ayuda = congelar([a_agregar, a_fijar, a_campo, a_mover, a_quitar, a_lanzar, a_paralelo, a_suelto, a_leer, a_asignar, a_marca, a_tocar])\n"
     sea h = 0
     mientras (h < hilos) {
         p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    sea errores = 0\n    sea propio = []\n    sea c_m = 0\n    sea c_l = 0\n    sea c_q = 0\n    sea c_o = 0\n    sea c_n = 0\n    sea c_e = 0\n    sea dados = []\n    para q en rango(0, 300) { agregar(dados, aleatorio_entero(0, 1000000000000000)) }\n    para k en rango(0, vueltas) {\n"
