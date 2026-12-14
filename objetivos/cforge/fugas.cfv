@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/fugas.cfv — Fuzz Lab de Vemoris · detector de fugas.
 //
 // Repite una tarea N veces creando y descartando datos. Si C-Forge libera

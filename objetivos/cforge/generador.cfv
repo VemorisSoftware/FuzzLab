@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/generador.cfv — Fuzz Lab de Vemoris.
 //
 // Escribe en la salida un programa C-Forge de estrés, armado al azar con

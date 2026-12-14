@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/rendimiento.cfv — Fuzz Lab de Vemoris · rendimiento.
 //
 // Mide cuánto tarda C-Forge en tareas típicas. El Fuzz Lab compara cada

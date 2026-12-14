@@ -1,3 +1,4 @@
+// usar textos_por_bytes
 // objetivos/cforge/cruzadas.cfv — Fuzz Lab de Vemoris · pruebas cruzadas.
 //
 // Busca RESULTADOS INCORRECTOS (no solo caídas): calcula lo mismo por dos
