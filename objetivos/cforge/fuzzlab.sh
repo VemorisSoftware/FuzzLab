@@ -418,7 +418,13 @@ trabajador() {
             estres=""; modo=""
             [ $((s % 2)) -eq 0 ] && { estres="CFORGE_GC_ESTRES=1"; modo="estres"; }
             "$T/hilos" "$s" $modo > "$W/h/prog.cfv"
-            ejecutar 90 "$W/h" "$W/h/out" "$W/h/err" env $estres "$C" prog.cfv
+            # una de cada cuatro, contando la cobertura de líneas (los hilos
+            # anotan en la misma tabla)
+            if [ $((s % 4)) -eq 1 ]; then
+                ejecutar 90 "$W/h" "$W/h/out" "$W/h/err" "$C" test prog.cfv --coverage
+            else
+                ejecutar 90 "$W/h" "$W/h/out" "$W/h/err" env $estres "$C" prog.cfv
+            fi
             total_hilos=$((total_hilos + 1))
             if [ -n "$CLAVE" ]; then
                 cp "$W/h/prog.cfv" "$W/h/falla.cfv"

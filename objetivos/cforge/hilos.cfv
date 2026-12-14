@@ -33,7 +33,10 @@ funcion elegir(l) { retornar l[azar(longitud(l))] }
 // h (hilo), propio (lista del hilo), leidos y las cuentas c_m, c_l, c_q,
 // c_o, c_n, c_e (lo que este hilo hizo en cada protegido y en el canal).
 funcion permitida(i) {
-    sea t = azar(20)
+    sea t = azar(23)
+    si (t == 20) { retornar "sea z = aleatorio_entero(0, 9)  si (z < 0 o z > 9) { mostrar(\"FALLA hilos aleatorio: \" + z + \" fuera de 0 a 9\") }  leidos = leidos + z" }
+    si (t == 21) { retornar "sea zf = aleatorio()  si (zf < 0 o zf >= 1) { mostrar(\"FALLA hilos aleatorio: \" + zf + \" fuera de 0 a 1\") }" }
+    si (t == 22) { retornar "si (k % 41 == 0) { sea caras = [0, 0, 0, 0, 0, 0]  para q en rango(0, 60) { sea cara = aleatorio_entero(0, 5)  caras[cara] = caras[cara] + 1 }  si (caras[0] + caras[1] + caras[2] + caras[3] + caras[4] + caras[5] != 60) { mostrar(\"FALLA hilos aleatorio: se perdió un sorteo\") } }" }
     si (t == 0) { retornar "leidos = leidos + base[\"filas\"][k % " + _filas + "][\"v\"]" }
     si (t == 1) { retornar "leidos = leidos + longitud(base[\"filas\"][(k * 7) % " + _filas + "][\"tags\"])" }
     si (t == 2) { retornar "leidos = leidos + base[\"filas\"][(k * 13) % " + _filas + "][\"p\"].x" }
@@ -100,7 +103,7 @@ funcion programa() {
     p = p + "sea ayuda = congelar([a_agregar, a_fijar, a_campo, a_mover, a_quitar, a_lanzar, a_paralelo, a_suelto, a_leer, a_asignar, a_marca])\n"
     sea h = 0
     mientras (h < hilos) {
-        p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    sea errores = 0\n    sea propio = []\n    sea c_m = 0\n    sea c_l = 0\n    sea c_q = 0\n    sea c_o = 0\n    sea c_n = 0\n    sea c_e = 0\n    para k en rango(0, vueltas) {\n"
+        p = p + "funcion trabajo" + h + "(h, vueltas) {\n    sea leidos = 0\n    sea errores = 0\n    sea propio = []\n    sea c_m = 0\n    sea c_l = 0\n    sea c_q = 0\n    sea c_o = 0\n    sea c_n = 0\n    sea c_e = 0\n    sea dados = []\n    para q en rango(0, 300) { agregar(dados, aleatorio_entero(0, 1000000000000000)) }\n    para k en rango(0, vueltas) {\n"
         sea n = 3 + azar(6)
         sea j = 0
         mientras (j < n) {
@@ -108,7 +111,7 @@ funcion programa() {
             j = j + 1
         }
         si (azar(4) == 0) { p = p + "        si (k % 500 == 0) { dormir(1) }\n" }
-        p = p + "    }\n    retornar [c_m, c_l, c_q, c_o, c_n, c_e, leidos, errores]\n}\n"
+        p = p + "    }\n    retornar [c_m, c_l, c_q, c_o, c_n, c_e, leidos, errores, dados]\n}\n"
         h = h + 1
     }
     p = p + "sea obra = congelar(["
@@ -126,7 +129,9 @@ funcion programa() {
     // el hilo principal, mientras tanto, modifica lo suyo (las globales
     // sueltas, que ninguna tarea puede tocar) y también usa los protegidos
     p = p + "sea m_n = 0\npara k en rango(0, " + vueltas + ") {\n    agregar(suelta, k)\n    suelto_m[\"k\" + (k % 100)] = [k]\n    marca_global = k\n    si (longitud(suelta) > 300) { suelta = [k] }\n    si (k % 7 == 0) { con_bloqueo(pn, funcion(v) { retornar v + 1 })  m_n = m_n + 1 }\n    si (k % 149 == 0) { intentar { ayuda[0](base[\"filas\"], k)  mostrar(\"FALLA hilos: el principal modificó lo congelado\") } capturar (e) { } }\n}\n"
-    p = p + "sea suma = [0, 0, 0, 0, 0, 0, 0, 0]\npara t en ts {\n    sea r = esperar(t)\n    para i en rango(0, 8) { suma[i] = suma[i] + r[i] }\n}\n"
+    p = p + "sea suma = [0, 0, 0, 0, 0, 0, 0, 0]\nsea sorteados = {}\nsea repetidos = 0\npara t en ts {\n    sea r = esperar(t)\n    para i en rango(0, 8) { suma[i] = suma[i] + r[i] }\n    para d en r[8] { si (tiene_clave(sorteados, \"\" + d)) { repetidos = repetidos + 1 }  sorteados[\"\" + d] = 1 }\n}\n"
+    // cada hilo tiene su propio generador: dos hilos no sacan los mismos números
+    p = p + "si (repetidos > 0) { mostrar(\"FALLA hilos aleatorio: \" + repetidos + \" números repetidos entre hilos\") }\n"
     p = p + "canal_enviar(ch, [0 - 1, 0, \"fin\"])\nsea recibidos = esperar(receptor)\n"
     p = p + "funcion cierra(que, obtenido, esperado) { si (obtenido != esperado) { mostrar(\"FALLA hilos \" + que + \": \" + obtenido + \" y se esperaba \" + esperado) } }\n"
     p = p + "sea propias = con_bloqueo(pm, funcion(m) { sea n = 0  para c en claves(m) { si (texto_empieza_con(c, \"propio\")) { n = n + 1 } }  retornar n })\n"
