@@ -29,9 +29,11 @@ static int64_t ordenar_lcg(int64_t n) {
   std::sort(l.begin(), l.end());
   return l[0] + l[n / 2] + l[n - 1];
 }
+// Barreras: que el compilador no saque el cálculo fuera de la zona medida
+// (clang++ lo hacía con las funciones sin efectos y medía 0 ms).
 template <class F> static void medir(const char *nombre, F f) {
   double mejor = -1; int64_t r = 0;
-  for (int i = 0; i < 3; i++) { double a = ms(); r = f(); double t = ms() - a; if (mejor < 0 || t < mejor) mejor = t; }
+  for (int i = 0; i < 3; i++) { double a = ms(); __asm__ volatile("" : : : "memory"); r = f(); __asm__ volatile("" : "+r"(r) : : "memory"); double t = ms() - a; if (mejor < 0 || t < mejor) mejor = t; }
   std::printf("BENCH %s %.0f %lld\n", nombre, mejor, (long long)r);
 }
 int main() {
