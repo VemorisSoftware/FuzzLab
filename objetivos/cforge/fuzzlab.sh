@@ -14,6 +14,8 @@
 #   programas    programas de estrés generados (recursión, enteros, memoria…)
 #   diferencial  el mismo programa en modo normal y --release debe dar lo mismo
 #   mutaciones   programas reales con mutaciones (compilador y ejecución)
+#   propiedad    el revisor de préstamos (--propiedad) con mutaciones de sus
+#                casos y de programas reales: no debe caerse ni colgarse
 #   formato      cforge fmt no debe romper ni cambiar lo que hace un programa
 #   bytes        bytes aleatorios al compilador
 #   cruzadas     resultados incorrectos (propiedades que siempre deben cumplirse)
@@ -274,6 +276,8 @@ regresiones() {
                 [ -z "$clave" ] && ! grep -q '^FIN' "$T/reg/o" && clave=error ;;
             programas|diferencial)
                 cp "$archivo" "$T/reg/p.cfv"; clave=$(reproduce "$T/reg/p.cfv" run 30) ;;
+            propiedad)
+                cp "$archivo" "$T/reg/p.cfv"; clave=$(export CFORGE_PROPIEDAD=1; reproduce "$T/reg/p.cfv" check 30) ;;
             mutaciones|bytes|formato)
                 cp "$archivo" "$T/reg/p.cfv"
                 case "$tipo" in *compilador*|*formato*) clave=$(reproduce "$T/reg/p.cfv" check 30) ;; *) clave=$(reproduce "$T/reg/p.cfv" run 30) ;; esac ;;
@@ -337,6 +341,8 @@ trabajador() {
 
     ls "$RAIZ"/tests/cfv/*.cfv "$RAIZ"/ejemplos/*.cfv 2>/dev/null | grep -v -e servidor -e microservicio -e web_api > "$W/fuentes"
     nfuentes=$(wc -l < "$W/fuentes")
+    ls "$RAIZ"/tests/propiedad/compila/*.cfv "$RAIZ"/tests/propiedad/falla/*.cfv 2>/dev/null > "$W/fuentes_prop"
+    nprop=$(wc -l < "$W/fuentes_prop")
 
     ronda=0
     while quedan; do
@@ -434,6 +440,25 @@ trabajador() {
                 registrar "hilos|estructura|$(huella "$W/h/falla.cfv")" hilos "estructura rota con varios hilos" "programa con hilos semilla $s: $(grep -m1 '^FALLA hilos' "$W/h/out" | head -c 160)" "$W/h/falla.cfv"
             fi
         done
+
+        # ── revisor de préstamos (--propiedad, C-Forge 6.27+) ────────────────
+        # Mutaciones de los casos de tests/propiedad y de programas reales:
+        # el revisor puede rechazarlos, pero no caerse ni quedarse pegado.
+        if [ "$nprop" -gt 0 ]; then
+            k=0
+            while [ "$k" -lt 30 ] && quedan; do
+                k=$((k + 1)); s=$((semilla + 7000 + k))
+                mkdir -p "$W/p"
+                if [ $((k % 3)) -eq 0 ]; then src=$(sed -n "$(( s % nfuentes + 1 ))p" "$W/fuentes"); else src=$(sed -n "$(( s % nprop + 1 ))p" "$W/fuentes_prop"); fi
+                awk -v semilla="$s" -f "$LAB/mutar.awk" "$src" > "$W/p/mut.cfv"
+                ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad mut.cfv
+                total_mut=$((total_mut + 1))
+                if [ -n "$CLAVE" ]; then
+                    cp "$W/p/mut.cfv" "$W/p/falla.cfv"
+                    registrar "propiedad|$CLAVE|$(huella "$W/p/falla.cfv")" propiedad "$(nombre_clave "$CLAVE") en el revisor de préstamos (--propiedad)" "mutación de $(basename "$src") (semilla $s) $(head -c 120 "$W/p/e" | tr '\n\t|' '   ')" "$W/p/falla.cfv"
+                fi
+            done
+        fi
 
         # ── mutaciones + formato ─────────────────────────────────────────
         k=0
