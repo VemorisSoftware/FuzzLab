@@ -277,7 +277,7 @@ regresiones() {
             programas|diferencial)
                 cp "$archivo" "$T/reg/p.cfv"; clave=$(reproduce "$T/reg/p.cfv" run 30) ;;
             propiedad)
-                cp "$archivo" "$T/reg/p.cfv"; clave=$(export CFORGE_PROPIEDAD=1; reproduce "$T/reg/p.cfv" check 30) ;;
+                cp "$archivo" "$T/reg/p.cfv"; clave=$(export CFORGE_PROPIEDAD=1 CFORGE_PROPIEDAD_TODOS=1 CFORGE_PROPIEDAD_ESTRICTO=1; reproduce "$T/reg/p.cfv" check 30) ;;
             mutaciones|bytes|formato)
                 cp "$archivo" "$T/reg/p.cfv"
                 case "$tipo" in *compilador*|*formato*) clave=$(reproduce "$T/reg/p.cfv" check 30) ;; *) clave=$(reproduce "$T/reg/p.cfv" run 30) ;; esac ;;
@@ -341,7 +341,7 @@ trabajador() {
 
     ls "$RAIZ"/tests/cfv/*.cfv "$RAIZ"/ejemplos/*.cfv 2>/dev/null | grep -v -e servidor -e microservicio -e web_api > "$W/fuentes"
     nfuentes=$(wc -l < "$W/fuentes")
-    ls "$RAIZ"/tests/propiedad/compila/*.cfv "$RAIZ"/tests/propiedad/falla/*.cfv 2>/dev/null > "$W/fuentes_prop"
+    ls "$RAIZ"/tests/propiedad/compila/*.cfv "$RAIZ"/tests/propiedad/falla/*.cfv "$RAIZ"/tests/propiedad/estricto/*.cfv "$RAIZ"/tests/propiedad/todos/*.cfv "$RAIZ"/tests/migrar/*/*.cfv 2>/dev/null > "$W/fuentes_prop"
     nprop=$(wc -l < "$W/fuentes_prop")
 
     ronda=0
@@ -444,18 +444,31 @@ trabajador() {
         # ── revisor de préstamos (--propiedad, C-Forge 6.27+) ────────────────
         # Mutaciones de los casos de tests/propiedad y de programas reales:
         # el revisor puede rechazarlos, pero no caerse ni quedarse pegado.
+        # Desde la 6.28 se alternan sus modos: normal, --todos (junta todos
+        # los errores con sus arreglos), --estricto (lo de tipo desconocido
+        # es un dueño), los dos juntos, y «cforge migrar --revisar», que
+        # prueba los arreglos por vueltas en una copia.
         if [ "$nprop" -gt 0 ]; then
             k=0
+            tiene_migrar=0
+            "$C" migrar 2>&1 | grep -q "revisar" && tiene_migrar=1
             while [ "$k" -lt 30 ] && quedan; do
                 k=$((k + 1)); s=$((semilla + 7000 + k))
                 mkdir -p "$W/p"
                 if [ $((k % 3)) -eq 0 ]; then src=$(sed -n "$(( s % nfuentes + 1 ))p" "$W/fuentes"); else src=$(sed -n "$(( s % nprop + 1 ))p" "$W/fuentes_prop"); fi
                 awk -v semilla="$s" -f "$LAB/mutar.awk" "$src" > "$W/p/mut.cfv"
-                ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad mut.cfv
+                case $((k % 5)) in
+                    0) ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad mut.cfv; modo="--propiedad" ;;
+                    1) ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad --todos mut.cfv; modo="--propiedad --todos" ;;
+                    2) ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad --estricto mut.cfv; modo="--propiedad --estricto" ;;
+                    3) ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad --todos --estricto mut.cfv; modo="--propiedad --todos --estricto" ;;
+                    4) if [ "$tiene_migrar" = 1 ]; then ejecutar 40 "$W/p" "$W/p/o" "$W/p/e" "$C" migrar --revisar mut.cfv; modo="migrar --revisar"
+                       else ejecutar 20 "$W/p" "$W/p/o" "$W/p/e" "$C" check --propiedad mut.cfv; modo="--propiedad"; fi ;;
+                esac
                 total_mut=$((total_mut + 1))
                 if [ -n "$CLAVE" ]; then
                     cp "$W/p/mut.cfv" "$W/p/falla.cfv"
-                    registrar "propiedad|$CLAVE|$(huella "$W/p/falla.cfv")" propiedad "$(nombre_clave "$CLAVE") en el revisor de préstamos (--propiedad)" "mutación de $(basename "$src") (semilla $s) $(head -c 120 "$W/p/e" | tr '\n\t|' '   ')" "$W/p/falla.cfv"
+                    registrar "propiedad|$CLAVE|$(huella "$W/p/falla.cfv")" propiedad "$(nombre_clave "$CLAVE") en el revisor de préstamos ($modo)" "mutación de $(basename "$src") (semilla $s, $modo) $(head -c 120 "$W/p/e" | tr '\n\t|' '   ')" "$W/p/falla.cfv"
                 fi
             done
         fi
