@@ -34,7 +34,8 @@ fi
 
 paso "1. Paquetes de Ubuntu: bubblewrap y age (más curl, git, openssl y e2fsprogs si faltan)"
 hacer apt-get update -q
-hacer apt-get install -y -q --no-install-recommends bubblewrap age curl git openssl ca-certificates e2fsprogs
+# --no-upgrade: no actualiza nada que ya esté; NEEDRESTART_SUSPEND: no reinicia otros servicios.
+hacer env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -q --no-upgrade --no-install-recommends bubblewrap age curl git openssl ca-certificates e2fsprogs
 
 paso "2. Usuario «fuzzlab», sin contraseña, sin consola y sin sudo"
 if ! id fuzzlab > /dev/null 2>&1; then hacer useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin fuzzlab; fi
