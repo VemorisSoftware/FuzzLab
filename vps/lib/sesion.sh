@@ -144,7 +144,9 @@ cerrar_reporte() { # TERMINO TERMINO_EN CPU_PCT SEGUNDOS_PEDIDOS RAM_MAX
     cp "$CORRIDA/nuevas.tsv" "$s/nuevas.tsv"
     [ -f "$CORRIDA/regresiones.tsv" ] && cp "$CORRIDA/regresiones.tsv" "$s/"
     [ -f "$CORRIDA/memoria.tsv" ] && cp "$CORRIDA/memoria.tsv" "$s/"
-    [ -s "$CORRIDA/trabajadores.log" ] && head -c 200000 "$CORRIDA/trabajadores.log" > "$s/trabajadores.log"
+    # Errores internos del laboratorio, sin los avisos de los casos cortados al cerrar.
+    grep -v ' Killed ' "$CORRIDA/trabajadores.log" 2>/dev/null | head -c 200000 > "$s/trabajadores.log"
+    [ -s "$s/trabajadores.log" ] || rm -f "$s/trabajadores.log"
     for m in $(cat "$CORRIDA"/cuentas/* 2>/dev/null | cut -d' ' -f1 | sort -u); do
         printf '%s\t%s\t%s\n' "$m" "$(cat "$CORRIDA"/cuentas/* | awk -v m="$m" '$1 == m { s += $2 } END { print s + 0 }')" "$(awk '{ a += $1; b += $2 } END { printf "%d\t%d", a, b }' "$CORRIDA/puntaje/$m" 2>/dev/null)"
     done > "$s/motores.tsv"

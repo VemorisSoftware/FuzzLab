@@ -60,14 +60,15 @@ for a in "$@"; do case "$a" in *.cfv) if grep -q 'retornar' "$a" 2>/dev/null && 
 exec /cf/cforge.real "$@"
 F
 chmod 755 "$O/0.0.1/cforge"; sed -i 's/^version=.*/version=0.0.1/' "$O/0.0.1/VERIFICADO"; ln -sfn "$O/0.0.1" "$O/actual"
+cp -a "$R/cache/$v" "$R/cache/0.0.1"      # los motores ya compilados con el C-Forge real
 timeout 60 fuzzlab atacar 1m --sin-actualizar > /dev/null; esperar_fin 240; bien $? "termina sola al cumplirse el tiempo"
 [ "$(dato termino)" = "tiempo cumplido" ] && [ "$(dato segundos)" -le 66 ]; bien $? "duró $(dato segundos) s"
 n=$(( $(ls -d $R/fallas/FL-* 2> /dev/null | wc -l) - reales )); [ "$n" -gt 0 ]; bien $? "encontró la falla plantada ($n variantes)"
 id=$(grep -l 'plantada' $R/fallas/FL-*/errores.txt | head -1 | xargs dirname | xargs basename)
 [ -s "$R/fallas/$id/falla.json" ] && [ -s "$R/fallas/$id/falla.md" ] && grep -q "$id" $R/fallas/resumen.md; bien $? "tiene su ficha y está en el índice"
-timeout 200 fuzzlab reproducir "$id" 2>&1 | grep -q 'Sigue fallando (3 de 3)'; bien $? "«reproducir» la repite 3 de 3"
+timeout 200 fuzzlab reproducir "$id" 2>&1 | grep 'Sigue fallando (3 de 3)' > /dev/null; bien $? "«reproducir» la repite 3 de 3"
 ln -sfn "$O/$v" "$O/actual"
-timeout 200 fuzzlab reproducir "$id" 2>&1 | grep -q 'Ya no falla'; bien $? "con el C-Forge real ya no falla"
+timeout 200 fuzzlab reproducir "$id" 2>&1 | grep 'Ya no falla' > /dev/null; bien $? "con el C-Forge real ya no falla"
 timeout 60 fuzzlab atacar 1m --sin-actualizar > /dev/null; esperar_fin 240
 grep -q '^estado	arreglada' "$R/fallas/$id/datos.tsv" || grep -q arreglada "$R/sesiones/$(ultima)/regresiones.tsv"; bien $? "la sesión siguiente la marca como arreglada"
 
@@ -78,7 +79,7 @@ systemctl kill --signal=KILL --kill-whom=main fuzzlab-sesion; sleep 8
 
 echo "── Respaldo cifrado"
 age-keygen -o /tmp/llave-age 2> /dev/null; age-keygen -y /tmp/llave-age > /etc/fuzzlab/respaldo.pub
-/opt/fuzzlab/lib/respaldo.sh --solo-cifrar /tmp/r.age > /dev/null && ! tar -tzf /tmp/r.age > /dev/null 2>&1 && age -d -i /tmp/llave-age /tmp/r.age | tar -tz | grep -q 'fallas/resumen.md'; bien $? "se cifra, y solo se abre con la llave privada"
+/opt/fuzzlab/lib/respaldo.sh --solo-cifrar /tmp/r.age > /dev/null && ! tar -tzf /tmp/r.age > /dev/null 2>&1 && age -d -i /tmp/llave-age /tmp/r.age | tar -tz | grep 'fallas/resumen.md' > /dev/null; bien $? "se cifra, y solo se abre con la llave privada"
 ! /opt/fuzzlab/lib/respaldo.sh > /tmp/o 2>&1 && grep -q 'r2.conf' /tmp/o; bien $? "sin R2 configurado no sube nada"
 fuzzlab saldo; bien $? "muestra el saldo estimado"
 exit $malas
