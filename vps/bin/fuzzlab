@@ -1,0 +1,135 @@
+#!/bin/bash
+# fuzzlab — Fuzz Lab de Vemoris en el VPS. Ver «fuzzlab ayuda».
+. /opt/fuzzlab/lib/comun.sh
+
+ayuda() { cat <<'A'
+Fuzz Lab · C-Forge
+
+  fuzzlab atacar 30m [--cpu 85] [--sin-ia] [--sin-actualizar]
+                              Empieza una sesión / start a session (10m, 1h…)
+  fuzzlab parar               La corta y guarda todo / stop, keep everything
+  fuzzlab estado [--una-vez]  En vivo / live status (Ctrl+C para salir)
+  fuzzlab reporte [SESION]    Reporte de la última sesión / last report (--en)
+  fuzzlab sesiones            Lista de sesiones / list sessions
+  fuzzlab fallas              Índice por gravedad / failures by severity
+  fuzzlab ver ID              Ficha de una falla / one failure
+  fuzzlab reproducir ID       La repite en la caja / run it again, boxed
+  fuzzlab objetivo [ver | actualizar | usar X.Y.Z]
+                              Versión atacada / version under attack
+  fuzzlab saldo               Saldo de CPU estimado / estimated CPU credit
+  fuzzlab probar-caja         Pone a prueba la caja / test the box itself
+  fuzzlab respaldar           Respaldo cifrado ahora / encrypted backup now
+A
+}
+raiz() { [ "$(id -u)" -eq 0 ] || exec sudo -- "$0" "${TODO[@]}"; }
+activa() { case "$(systemctl is-active "$UNIDAD")" in active|activating|deactivating) return 0 ;; esac; return 1; }
+barra() { local n=$(( $1 * 24 / 100 )); [ "$n" -gt 24 ] && n=24; printf '%*s' "$n" '' | tr ' ' '#'; printf '%*s' $(( 24 - n )) '' | tr ' ' '.'; }
+dato() { sed -n "s/^$2\t//p" "$RAIZ/sesiones/$1/datos.tsv" 2>/dev/null; }
+
+# Propiedades de systemd: el encierro de TODO lo que corre el laboratorio.
+propiedades() { # CPU_PCT
+    local nucleos ram_mb; nucleos=$(nproc --all); ram_mb=$(( $(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo) / 2048 ))
+    [ "$ram_mb" -gt 16384 ] && ram_mb=16384
+    PROP=("User=$USUARIO" "Group=$USUARIO" UMask=0027 "Delegate=cpu memory pids"
+        "CPUQuota=$(( $1 * nucleos ))%" CPUWeight=20 IOWeight=20 Nice=5
+        "MemoryMax=${ram_mb}M" MemorySwapMax=0 TasksMax=4096 OOMPolicy=continue
+        NoNewPrivileges=yes PrivateNetwork=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes
+        CapabilityBoundingSet= RestrictSUIDSGID=yes LockPersonality=yes RestrictRealtime=yes
+        "ReadWritePaths=$RAIZ" InaccessiblePaths=-/etc/fuzzlab
+        RuntimeDirectory=fuzzlab RuntimeDirectoryMode=0750)
+}
+lanzar() { # UNIDAD [opciones de systemd-run] CMD…
+    local u=$1 p a=(); shift
+    for p in "${PROP[@]}"; do a+=(-p "$p"); done
+    systemd-run --quiet --collect --unit="$u" --description="Fuzz Lab · C-Forge" "${a[@]}" "$@"
+}
+
+atacar() {
+    local dur="" pct=85 actualizar=1 seg s
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --cpu) pct=${2:-}; shift ;;
+            --cpu=*) pct=${1#*=} ;;
+            --sin-ia) ;;      # la IA llega en la fase 3: hoy ninguna sesión la usa
+            --sin-actualizar) actualizar=0 ;;
+            -*) morir "opción desconocida: $1" ;;
+            *) dur=$1 ;;
+        esac; shift
+    done
+    seg=$(segundos "$dur") || morir "falta la duración, por ejemplo: fuzzlab atacar 30m"
+    [ "$seg" -ge 60 ] && [ "$seg" -le 21600 ] || morir "la duración va de 1m a 6h"
+    [[ "$pct" =~ ^[0-9]+$ ]] && [ "$pct" -ge 10 ] && [ "$pct" -le 90 ] || morir "--cpu va de 10 a 90"
+    activa && morir "ya hay una sesión en curso: «fuzzlab estado» o «fuzzlab parar»"
+    mountpoint -q "$RAIZ" || morir "$RAIZ no está montado"
+    [ "$(df --output=pcent "$RAIZ" | tail -1 | tr -dc 0-9)" -lt 90 ] || morir "queda menos del 10 % de disco en $RAIZ"
+    if [ "$actualizar" -eq 1 ]; then timeout 600 "$LIB/objetivo.sh" actualizar || echo "⚠️  Sigue el objetivo anterior."; fi
+    [ -n "$(version_objetivo)" ] || morir "no hay ninguna versión de C-Forge verificada para atacar"
+    s=$(date +%Y-%m-%d_%H%M%S)
+    propiedades "$pct"
+    PROP+=(Type=exec KillMode=mixed TimeoutStopSec=120 "RuntimeMaxSec=$(( seg + 900 ))" "ExecStopPost=$LIB/sesion.sh cerrar $s")
+    lanzar "$UNIDAD" "$LIB/sesion.sh" correr "$seg" "$pct" "$s" || morir "systemd no pudo empezar la sesión"
+    echo "🔬 Sesión $s contra C-Forge $(version_objetivo): $dur, hasta $pct % de CPU."
+    echo "   fuzzlab estado · fuzzlab parar"
+}
+
+parar() {
+    activa || { echo "No hay ninguna sesión en curso."; return 0; }
+    echo "Cortando la sesión y guardando lo encontrado…"
+    timeout 150 systemctl stop "$UNIDAD"
+    echo "✅ Sesión $(ls "$RAIZ/sesiones" | tail -1) cerrada. Reporte: fuzzlab reporte"
+}
+
+una_vista() {
+    local v=$CORRIDA/vivo q
+    if ! activa; then
+        echo "Sin sesión en curso · objetivo: C-Forge $(version_objetivo)"
+        q=$(ls "$RAIZ/sesiones" 2>/dev/null | tail -1)
+        [ -n "$q" ] && echo "Última sesión: $q · $(dato "$q" casos) casos · $(dato "$q" fallas_nuevas) fallas nuevas"
+        return 1
+    fi
+    if [ "$(valor "$v" fase)" != atacando ]; then echo "🔬 C-Forge $(version_objetivo) · $(valor "$v" fase)…"; return 0; fi
+    q=$(( $(valor "$v" termina) - $(ahora) )); [ "$q" -lt 0 ] && q=0
+    printf '🔬 Fuzz Lab · C-Forge %s · sesión %s\n\n' "$(valor "$v" version)" "$(valor "$v" sesion)"
+    printf '  Quedan          %02d:%02d\n' $(( q / 60 )) $(( q % 60 ))
+    printf '  Casos           %s (%s por minuto)\n' "$(valor "$v" casos)" "$(valor "$v" por_minuto)"
+    printf '  Fallas nuevas   %s (%s críticas)\n\n' "$(valor "$v" nuevas)" "$(valor "$v" criticas)"
+    printf '  CPU             [%s] %s %% (permitida: %s %% · otros servicios: %s %%)\n' "$(barra "$(valor "$v" cpu)")" "$(valor "$v" cpu)" "$(valor "$v" cpu_meta)" "$(valor "$v" otros)"
+    printf '  RAM             %s MB\n' "$(valor "$v" ram)"
+    printf '  Disco           %s\n' "$(df -h --output=used,size,pcent "$RAIZ" | tail -1 | awk '{print $1 " de " $2 " (" $3 ")"}')"
+    printf '  Saldo de CPU    [%s] %s %% (estimado)\n' "$(barra "$(valor "$v" saldo)")" "$(valor "$v" saldo)"
+    printf '  Freno           %s · trabajadores %s\n' "$(valor "$v" freno)" "$(valor "$v" trabajadores)"
+}
+estado() {
+    local t r
+    if [ "${1:-}" = --una-vez ] || [ ! -t 1 ]; then una_vista; return 0; fi
+    while :; do t=$(una_vista); r=$?; printf '\033[H\033[2J%s\n' "$t"; [ "$r" -ne 0 ] && break; sleep 2; done
+}
+id_valido() { [[ "${1:-}" =~ ^FL-[0-9a-f]{10}$ ]] || morir "falta el identificador, por ejemplo FL-0123456789"; [ -d "$RAIZ/fallas/$1" ] || morir "no existe la falla $1"; }
+permiso() { [ -r "$RAIZ/fallas" ] || raiz; }
+
+TODO=("$@"); orden=${1:-ayuda}; shift || true
+case "$orden" in
+    atacar) raiz; atacar "$@" ;;
+    parar) raiz; parar ;;
+    estado) permiso; estado "$@" ;;
+    reporte) permiso
+        archivo=REPORTE.md; s=""; for x in "$@"; do if [ "$x" = --en ]; then archivo=REPORTE.en.md; else s=$(basename "$x"); fi; done
+        [ -n "$s" ] || s=$(ls "$RAIZ/sesiones" 2>/dev/null | tail -1)
+        [ -f "$RAIZ/sesiones/$s/$archivo" ] || morir "no hay reporte de esa sesión"; cat "$RAIZ/sesiones/$s/$archivo" ;;
+    sesiones) permiso
+        for s in $(ls "$RAIZ/sesiones"); do printf '%s  C-Forge %s  %s min  %s casos  %s fallas nuevas\n' "$s" "$(dato "$s" version)" "$(dato "$s" duracion)" "$(dato "$s" casos)" "$(dato "$s" fallas_nuevas)"; done ;;
+    fallas) permiso; cat "$RAIZ/fallas/resumen.md" 2>/dev/null || echo "Todavía no hay fallas." ;;
+    ver) permiso; id_valido "$@"; cat "$RAIZ/fallas/$1/falla.md" ;;
+    reproducir) raiz; id_valido "$@"; activa && morir "hay una sesión en curso: espera o usa «fuzzlab parar»"
+        propiedades 50; lanzar fuzzlab-reproducir --pipe --wait "$LIB/sesion.sh" reproducir "$1" ;;
+    objetivo)
+        if [ "${1:-ver}" = ver ]; then "$LIB/objetivo.sh" ver
+        else raiz; activa && morir "hay una sesión en curso"; timeout 600 "$LIB/objetivo.sh" "$@"; fi ;;
+    saldo) permiso; . "$LIB/saldo.sh"; read -r _ _ _ s < "$SALDO_ARCHIVO" || morir "todavía no hay datos"
+        echo "Saldo de CPU estimado: $(( s * 100 / SALDO_MAX )) % ($(( s / 100 )) de $(( SALDO_MAX / 100 )) núcleos·segundo). Hostinger no muestra el valor real." ;;
+    probar-caja) raiz; activa && morir "hay una sesión en curso"
+        propiedades 50; lanzar fuzzlab-probar --pipe --wait "$LIB/sesion.sh" hostil ;;
+    respaldar) raiz; "$LIB/respaldo.sh" ;;
+    ayuda|--help|-h) ayuda ;;
+    *) ayuda; exit 2 ;;
+esac

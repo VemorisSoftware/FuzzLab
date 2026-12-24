@@ -1,0 +1,260 @@
+// vps/herramientas/registro.cfv — Fuzz Lab de Vemoris.
+//
+// Escribe las fichas de fallas, el índice y el reporte de cada sesión, y lee
+// las atestaciones de Sigstore. Writes failure cards, the index and session
+// reports, and reads Sigstore attestations.
+//
+//   registro ficha CARPETA             datos.tsv → falla.json, falla.md
+//   registro indice FALLAS             → resumen.md
+//   registro reporte SESION [ANTERIOR] → REPORTE.md, REPORTE.en.md, sesion.json
+//   registro atestaciones JSON JSONL   respuesta de GitHub → una por línea
+//   registro commit JSON               commit que nombra la procedencia
+
+funcion leer_tsv(ruta) {
+    sea m = {}
+    si (no existe_archivo(ruta)) { retornar m }
+    para l en texto_dividir(leer_archivo(ruta), "\n") {
+        sea p = texto_dividir(l, "\t")
+        si (longitud(p) > 1) { m[p[0]] = p[1] }
+    }
+    retornar m
+}
+
+funcion filas(ruta) {
+    sea r = []
+    si (no existe_archivo(ruta)) { retornar r }
+    para l en texto_dividir(leer_archivo(ruta), "\n") {
+        si (longitud(l) > 0) { r.agregar(texto_dividir(l, "\t")) }
+    }
+    retornar r
+}
+
+funcion de(m, k, defecto = "—") {
+    si (tiene_clave(m, k)) { retornar m[k] }
+    retornar defecto
+}
+
+funcion num(m, k) {
+    sea v = de(m, k, "0")
+    intentar { retornar a_numero(v) } capturar (e) { retornar 0 }
+}
+
+// Un texto que va dentro de una tabla o de una línea de Markdown.
+funcion celda(t) { retornar texto_reemplazar(texto_reemplazar(t, "|", "/"), "`", "'") }
+
+funcion en_ingles(g) {
+    si (g == "critica") { retornar "critical" }
+    si (g == "alta") { retornar "high" }
+    si (g == "media") { retornar "medium" }
+    retornar "low"
+}
+funcion con_tilde(g) { si (g == "critica") { retornar "crítica" } retornar g }
+funcion estado_en(e) {
+    si (e == "arreglada") { retornar "fixed" }
+    si (e == "volvió") { retornar "came back" }
+    retornar "open"
+}
+funcion orden(g) {
+    si (g == "critica") { retornar 0 }
+    si (g == "alta") { retornar 1 }
+    si (g == "media") { retornar 2 }
+    retornar 3
+}
+
+// Un bloque de código que el contenido no puede cerrar antes de tiempo.
+funcion bloque(lenguaje, t) {
+    sea cerca = "```"
+    mientras (contiene(t, cerca)) { cerca = cerca + "`" }
+    retornar cerca + lenguaje + "\n" + t + "\n" + cerca + "\n"
+}
+
+funcion recorte(ruta, maximo) {
+    si (no existe_archivo(ruta)) { retornar "" }
+    sea t = leer_archivo(ruta)
+    si (longitud_bytes(t) > maximo) { retornar texto_subcadena_bytes(t, 0, maximo) + "\n…" }
+    retornar t
+}
+
+funcion ficha(d) {
+    sea m = leer_tsv(d + "/datos.tsv")
+    sea id = de(m, "id")
+    sea archivo = de(m, "archivo", "caso.cfv")
+    sea es_texto = texto_termina_con(archivo, ".cfv")
+    sea comando = "fuzzlab reproducir " + id
+    sea j = {
+        "id": id, "fecha": de(m, "fecha"), "ultima_vez": de(m, "ultima"),
+        "version_cforge": de(m, "version"), "ultima_version": de(m, "ultima_version"),
+        "familia": de(m, "familia"), "motor": de(m, "motor"), "semilla": de(m, "semilla"), "plataforma": de(m, "plataforma"),
+        "que_paso": {"es": de(m, "que_es"), "en": de(m, "que_en"), "clave": de(m, "clave"),
+                     "codigo_salida": num(m, "codigo"), "tiempo_ms": num(m, "ms"), "cpu_ms": num(m, "cpu_ms"), "memoria_mb": num(m, "memoria_mb")},
+        "gravedad_propuesta": de(m, "gravedad"), "estado": de(m, "estado"),
+        "se_repite": de(m, "repite"), "veces": num(m, "veces"), "detalle": de(m, "detalle"),
+        "archivo": archivo, "modo": de(m, "modo"), "reproducir": comando, "sesion": de(m, "sesion")
+    }
+    escribir_archivo(d + "/falla.json", cfv_json_bonito(j) + "\n")
+
+    sea caso = ""
+    si (es_texto) { caso = recorte(d + "/" + archivo, 6000) }
+    sea err = recorte(d + "/errores.txt", 1500)
+    sea g = de(m, "gravedad")
+    sea r = "# " + id + " · " + de(m, "que_es") + "\n\n*English below.*\n\n"
+    r = r + "- **Gravedad propuesta:** " + con_tilde(g) + " · **Estado:** " + de(m, "estado") + " · **Veces:** " + de(m, "veces") + "\n"
+    r = r + "- **C-Forge:** " + de(m, "version") + " (última versión en que se vio: " + de(m, "ultima_version") + ") · **Plataforma:** " + de(m, "plataforma") + "\n"
+    r = r + "- **Motor:** " + de(m, "motor") + " · **Semilla:** " + de(m, "semilla") + " · **Primera vez:** " + de(m, "fecha") + "\n"
+    r = r + "- **Qué pasó:** " + de(m, "que_es") + " · código " + de(m, "codigo") + " · " + de(m, "ms") + " ms · CPU " + de(m, "cpu_ms") + " ms · memoria " + de(m, "memoria_mb") + " MB\n"
+    r = r + "- **Se repite:** " + de(m, "repite") + " intentos · **Familia:** " + de(m, "familia") + "\n"
+    r = r + "- **Detalle:** " + celda(de(m, "detalle")) + "\n"
+    r = r + "- **Reproducir (dentro de la caja):** `" + comando + "`\n\n"
+    sea n = "---\n\n# " + id + " · " + de(m, "que_en") + "\n\n"
+    n = n + "- **Proposed severity:** " + en_ingles(g) + " · **Status:** " + estado_en(de(m, "estado")) + " · **Seen:** " + de(m, "veces") + " times\n"
+    n = n + "- **C-Forge:** " + de(m, "version") + " (last version seen: " + de(m, "ultima_version") + ") · **Platform:** " + de(m, "plataforma") + "\n"
+    n = n + "- **Engine:** " + de(m, "motor") + " · **Seed:** " + de(m, "semilla") + " · **First seen:** " + de(m, "fecha") + "\n"
+    n = n + "- **What happened:** " + de(m, "que_en") + " · exit code " + de(m, "codigo") + " · " + de(m, "ms") + " ms · CPU " + de(m, "cpu_ms") + " ms · memory " + de(m, "memoria_mb") + " MB\n"
+    n = n + "- **Reproduced:** " + texto_reemplazar(de(m, "repite"), " de ", " of ") + " tries · **Family:** " + de(m, "familia") + " · **Mode:** `" + de(m, "modo") + "`\n"
+    n = n + "- **Reproduce (inside the box):** `" + comando + "`\n\n"
+    si (longitud(caso) > 0) { r = r + "## Programa\n\n" + bloque("cfv", caso) + "\n" }
+    sino { r = r + "El caso está en `" + archivo + "` · the case is in `" + archivo + "`.\n\n" }
+    si (longitud(err) > 0) { r = r + "## Salida de error\n\n" + bloque("text", err) + "\n" }
+    escribir_archivo(d + "/falla.md", r + n)
+}
+
+funcion indice(raiz) {
+    sea todas = []
+    para n en listar_carpeta(raiz) {
+        si (texto_empieza_con(n, "FL-") y existe_archivo(raiz + "/" + n + "/datos.tsv")) { todas.agregar(leer_tsv(raiz + "/" + n + "/datos.tsv")) }
+    }
+    sea r = "# Fuzz Lab · fallas de C-Forge · C-Forge failures\n\n🔒 Privado: no se publica. Private: never published.\n\n"
+    sea abiertas = 0
+    para m en todas { si (de(m, "estado") != "arreglada") { abiertas += 1 } }
+    r = r + "**" + abiertas + "** abiertas · open — **" + (longitud(todas) - abiertas) + "** arregladas · fixed\n\n"
+    r = r + "| Gravedad · Severity | Falla · Failure | Familia · Family | Qué pasó · What happened | Motor · Engine | Versión · Version | Veces · Seen | Estado · Status |\n|---|---|---|---|---|---|---:|---|\n"
+    para cerradas en [falso, verdadero] {
+        para nivel en [0, 1, 2, 3] {
+            para m en todas {
+                si (orden(de(m, "gravedad")) == nivel y (de(m, "estado") == "arreglada") == cerradas) {
+                    r = r + "| " + con_tilde(de(m, "gravedad")) + " · " + en_ingles(de(m, "gravedad")) + " | [" + de(m, "id") + "](" + de(m, "id") + "/falla.md) | " + de(m, "familia") + " | " + celda(de(m, "que_es")) + " · " + celda(de(m, "que_en")) + " | " + de(m, "motor") + " | " + de(m, "ultima_version") + " | " + de(m, "veces") + " | " + de(m, "estado") + " · " + estado_en(de(m, "estado")) + " |\n"
+                }
+            }
+        }
+    }
+    escribir_archivo(raiz + "/resumen.md", r)
+}
+
+funcion diferencia(a, b) {
+    sea d = a - b
+    si (d > 0) { retornar "+" + d }
+    retornar "" + d
+}
+
+funcion reporte(s, anterior) {
+    sea m = leer_tsv(s + "/datos.tsv")
+    sea nuevas = filas(s + "/nuevas.tsv")
+    sea mot = filas(s + "/motores.tsv")
+    sea reg = filas(s + "/regresiones.tsv")
+    sea mem = filas(s + "/memoria.tsv")
+    sea fre = filas(s + "/frenos.tsv")
+    sea ant = {}
+    si (longitud(anterior) > 0) { ant = leer_tsv(anterior + "/datos.tsv") }
+    sea cuenta = {"critica": 0, "alta": 0, "media": 0, "baja": 0}
+    para f en nuevas { si (longitud(f) > 3) { cuenta[f[1]] = cuenta[f[1]] + 1 } }
+
+    para idioma en ["es", "en"] {
+        sea es = idioma == "es"
+        sea t = funcion(a, b) { si (es) { retornar a } retornar b }
+        sea r = "# " + t("Fuzz Lab · sesión ", "Fuzz Lab · session ") + de(m, "sesion") + "\n\n"
+        r = r + "🔒 " + t("Privado: no se publica.", "Private: never published.") + "\n\n"
+        r = r + "- **C-Forge:** " + de(m, "version") + " (commit " + de(m, "commit") + ") · " + t("firmas verificadas: ", "verified signatures: ") + de(m, "firmas") + "\n"
+        r = r + "- **" + t("Duración", "Duration") + ":** " + de(m, "duracion") + t(" min de ", " min of ") + de(m, "pedida") + " · " + t("terminó por ", "ended by ") + t(de(m, "termino"), de(m, "termino_en")) + " · " + t("preparación ", "setup ") + de(m, "preparacion_s") + " s\n"
+        r = r + "- **" + t("Casos", "Cases") + ":** " + de(m, "casos") + " (" + de(m, "casos_por_minuto") + t(" por minuto", " per minute") + ")\n"
+        r = r + "- **" + t("Fallas nuevas", "New failures") + ":** " + longitud(nuevas) + " (" + cuenta["critica"] + t(" críticas · ", " critical · ") + cuenta["alta"] + t(" altas · ", " high · ") + cuenta["media"] + t(" medias · ", " medium · ") + cuenta["baja"] + t(" bajas)", " low)") + "\n"
+        r = r + "- **" + t("Cobertura del compilador", "Compiler coverage") + ":** " + de(m, "cobertura") + " " + t("de", "of") + " " + de(m, "puntos") + t(" bloques (", " blocks (") + de(m, "cobertura_pct") + " %) · " + t("nuevos en esta sesión: ", "new in this session: ") + de(m, "cobertura_nueva") + "\n"
+        r = r + "- **" + t("Recursos", "Resources") + ":** CPU " + de(m, "cpu_media") + t(" % del equipo en promedio (tope ", " % of the machine on average (cap ") + de(m, "cpu_tope") + " %) · RAM " + t("máxima ", "peak ") + de(m, "ram_max_mb") + " MB · " + t("saldo de CPU estimado: ", "estimated CPU credit: ") + de(m, "saldo_inicio") + " % → " + de(m, "saldo_fin") + " %\n"
+        r = r + "- **IA · AI:** " + t("llega en la fase 3", "arrives in phase 3") + "\n\n"
+        si (longitud(mot) == 0) { r = r + "⚠️ " + t("Sesión no válida: no alcanzó a correr ningún caso.", "Invalid session: no case ran.") + "\n\n" }
+
+        r = r + "## " + t("Fallas nuevas por gravedad", "New failures by severity") + "\n\n"
+        si (longitud(nuevas) == 0) { r = r + t("Ninguna.", "None.") + "\n\n" }
+        sino {
+            r = r + t("| Gravedad | Falla | Motor | Qué pasó |", "| Severity | Failure | Engine | What happened |") + "\n|---|---|---|---|\n"
+            para nivel en [0, 1, 2, 3] {
+                para f en nuevas {
+                    si (longitud(f) > 3 y orden(f[1]) == nivel) {
+                        sea p = texto_dividir(f[3], "|")
+                        r = r + "| " + t(con_tilde(f[1]), en_ingles(f[1])) + " | `" + f[0] + "` | " + f[2] + " | " + celda(t(p[0], p[longitud(p) - 1])) + " |\n"
+                    }
+                }
+            }
+            r = r + "\n" + t("Ver una: `fuzzlab ver ID` · repetirla: `fuzzlab reproducir ID`", "See one: `fuzzlab ver ID` · run it again: `fuzzlab reproducir ID`") + "\n\n"
+        }
+
+        r = r + "## " + t("Qué se atacó", "What was attacked") + "\n\n" + t("| Motor | Casos | Tiempo de trabajo (s) | Premio |", "| Engine | Cases | Worker time (s) | Reward |") + "\n|---|---:|---:|---:|\n"
+        para f en mot { si (longitud(f) > 3) { r = r + "| " + f[0] + " | " + f[1] + " | " + f[2] + " | " + f[3] + " |\n" } }
+        r = r + "\n" + t("El premio (20 por falla nueva, hasta 10 por cobertura nueva) decide cuánto tiempo recibe cada motor.", "The reward (20 per new failure, up to 10 per new coverage) decides how much time each engine gets.") + "\n\n"
+
+        r = r + "## " + t("Fallas conocidas que se volvieron a probar", "Known failures tried again") + "\n\n"
+        si (longitud(reg) == 0) { r = r + t("Ninguna.", "None.") + "\n\n" }
+        sino {
+            r = r + t("| Falla | Estado |", "| Failure | Status |") + "\n|---|---|\n"
+            para f en reg { si (longitud(f) > 1) { r = r + "| `" + f[0] + "` | " + t(f[1], estado_en(f[1])) + " |\n" } }
+            r = r + "\n"
+        }
+
+        r = r + "## " + t("Memoria", "Memory") + "\n\n"
+        si (longitud(mem) == 0) { r = r + t("No alcanzó a correr.", "Did not run.") + "\n\n" }
+        sino {
+            r = r + t("| Escenario | Pico con 1000 rep. (MB) | Pico con 4000 rep. (MB) |", "| Scenario | Peak at 1000 rep. (MB) | Peak at 4000 rep. (MB) |") + "\n|---|---:|---:|\n"
+            para f en mem { si (longitud(f) > 2) { r = r + "| " + f[0] + " | " + f[1] + " | " + f[2] + " |\n" } }
+            r = r + "\n"
+        }
+
+        r = r + "## " + t("Estrés", "Stress") + "\n\n" + t("El motor de estrés llega en la fase 2.", "The stress engine arrives in phase 2.") + "\n\n"
+
+        r = r + "## " + t("Freno de CPU", "CPU brake") + "\n\n"
+        si (longitud(fre) == 0) { r = r + t("No actuó.", "It did not act.") + "\n\n" }
+        sino {
+            r = r + t("| Motivo | Segundos |", "| Reason | Seconds |") + "\n|---|---:|\n"
+            para f en fre { si (longitud(f) > 1) { r = r + "| " + f[0] + " | " + f[1] + " |\n" } }
+            r = r + "\n"
+        }
+
+        r = r + "## " + t("Contra la sesión anterior", "Against the previous session") + "\n\n"
+        si (longitud(claves(ant)) == 0) { r = r + t("Es la primera sesión.", "This is the first session.") + "\n" }
+        sino {
+            r = r + t("| | Anterior | Esta | Diferencia |", "| | Previous | This one | Difference |") + "\n|---|---:|---:|---:|\n"
+            r = r + "| C-Forge | " + de(ant, "version") + " | " + de(m, "version") + " | |\n"
+            para par en [["casos", "Casos", "Cases"], ["casos_por_minuto", "Casos por minuto", "Cases per minute"], ["fallas_nuevas", "Fallas nuevas", "New failures"], ["cobertura", "Bloques cubiertos", "Covered blocks"]] {
+                r = r + "| " + t(par[1], par[2]) + " | " + de(ant, par[0]) + " | " + de(m, par[0]) + " | " + diferencia(num(m, par[0]), num(ant, par[0])) + " |\n"
+            }
+        }
+        si (es) { escribir_archivo(s + "/REPORTE.md", r) } sino { escribir_archivo(s + "/REPORTE.en.md", r) }
+    }
+    escribir_archivo(s + "/sesion.json", cfv_json_bonito(m) + "\n")
+}
+
+funcion atestaciones(entrada, salida) {
+    sea j = cfv_json_parsear(leer_archivo(entrada))
+    sea r = ""
+    para a en j["attestations"] { si (a["bundle"] != nulo) { r = r + cfv_json_serializar(a["bundle"]) + "\n" } }
+    si (longitud(r) == 0) { lanzar "sin atestaciones" }
+    escribir_archivo(salida, r)
+}
+
+// gh attestation verify --format json: el commit va en el certificado.
+funcion commit(ruta) {
+    sea j = cfv_json_parsear(leer_archivo(ruta))
+    mostrar(j[0]["verificationResult"]["signature"]["certificate"]["sourceRepositoryDigest"])
+}
+
+sea args = argumentos()
+si (longitud(args) < 2) { mostrar("uso: registro ficha|indice|reporte|atestaciones|commit …") salir(2) }
+sea que = args[0]
+intentar {
+    si (que == "ficha") { ficha(args[1]) }
+    si (que == "indice") { indice(args[1]) }
+    si (que == "reporte") { sea previa = "" si (longitud(args) > 2) { previa = args[2] } reporte(args[1], previa) }
+    si (que == "atestaciones") { atestaciones(args[1], args[2]) }
+    si (que == "commit") { commit(args[1]) }
+} capturar (e) {
+    mostrar("registro: " + e)
+    salir(1)
+}

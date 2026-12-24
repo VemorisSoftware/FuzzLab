@@ -1,0 +1,8 @@
+# Permiso para crear la caja, solo para la copia de bubblewrap del Fuzz Lab.
+# La restricción general de Ubuntu sigue activa para todo lo demás.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile fuzzlab-bwrap /opt/fuzzlab/bin/bwrap flags=(unconfined) {
+  userns,
+}

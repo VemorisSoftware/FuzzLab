@@ -1,0 +1,17 @@
+[Unit]
+Description=Fuzz Lab · saldo de CPU estimado
+RequiresMountsFor=/srv/fuzzlab
+
+[Service]
+Type=oneshot
+User=fuzzlab
+Group=fuzzlab
+UMask=0027
+ExecStart=/opt/fuzzlab/lib/anotar-saldo.sh
+TimeoutStartSec=20
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/fuzzlab/estado
+LogLevelMax=warning
