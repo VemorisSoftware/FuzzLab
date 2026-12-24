@@ -1,0 +1,10 @@
+[Unit]
+Description=Fuzz Lab · respaldo cifrado diario
+
+[Timer]
+OnCalendar=*-*-* 04:40:00
+RandomizedDelaySec=15min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

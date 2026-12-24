@@ -99,6 +99,10 @@ externa_conocida() {
     return 0
 }
 
+# El tope de procesos es «ulimit -u» en bash y «ulimit -p» en dash (el sh de
+# Ubuntu y Debian), donde -u no existe.
+limitar_procesos() { (ulimit -u "$PROCESOS") 2>/dev/null && ulimit -u "$PROCESOS" || ulimit -p "$PROCESOS"; }
+
 # ejecutar LIMITE CARPETA SALIDA ERRORES CMD… → CODIGO y CLAVE
 #   CLAVE: "" (no es falla), bloqueo, lento, abort, fpe, memoria, segfault, senalN
 ejecutar() {
@@ -108,7 +112,7 @@ ejecutar() {
     # Cada programa corre con límite de memoria, de procesos y de tiempo
     # (el vigilante de abajo). Agotarlos tiene que dar un error de C-Forge
     # ("sin memoria", recursión sin fin…): una señal es una falla.
-    (cd "$_dir" && ulimit -v "$MEMORIA_KB" 2>/dev/null; ulimit -u "$PROCESOS" 2>/dev/null; exec "$@" > "$_out" 2> "$_err") &
+    (cd "$_dir" && ulimit -v "$MEMORIA_KB" 2>/dev/null; limitar_procesos; exec "$@" > "$_out" 2> "$_err") &
     _pid=$!
     (
         sleep "$_lim"
@@ -121,7 +125,9 @@ ejecutar() {
     _vig=$!
     CODIGO=0
     wait "$_pid" || CODIGO=$?
-    kill "$_vig" 2>/dev/null; pkill -P "$_vig" sleep 2>/dev/null
+    # Primero su «sleep» y después el vigilante: al revés, el sleep queda suelto.
+    kill -STOP "$_vig" 2>/dev/null
+    pkill -P "$_vig" 2>/dev/null; kill -9 "$_vig" 2>/dev/null
     wait "$_vig" 2>/dev/null
     CLAVE=""
     if [ -f "$_marca" ]; then

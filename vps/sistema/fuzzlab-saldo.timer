@@ -1,0 +1,10 @@
+[Unit]
+Description=Fuzz Lab · anota el saldo de CPU cada minuto
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

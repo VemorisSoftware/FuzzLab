@@ -1,0 +1,16 @@
+[Unit]
+Description=Fuzz Lab · respaldo cifrado
+RequiresMountsFor=/srv/fuzzlab
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/fuzzlab/r2.conf
+
+[Service]
+Type=oneshot
+ExecStart=/opt/fuzzlab/lib/respaldo.sh
+TimeoutStartSec=1800
+Nice=10
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes

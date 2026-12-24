@@ -1,0 +1,56 @@
+# Fuzz Lab en el VPS: revisa los guiones y prueba la instalación completa en un
+# Ubuntu 24.04 desechable (systemd, cgroups v2 y AppArmor de verdad).
+# Full install test on a throwaway Ubuntu 24.04. Los registros de este repo son
+# públicos: la prueba solo imprime conteos, nunca una falla.
+name: Fuzz Lab VPS
+
+on:
+  pull_request:
+    paths: ["vps/**", "objetivos/cforge/**", ".github/workflows/vps.yml"]
+  push:
+    branches: [main]
+    paths: ["vps/**", "objetivos/cforge/**", ".github/workflows/vps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guiones:
+    name: Guiones y freno de CPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - name: ShellCheck
+        run: timeout 120 shellcheck -S warning vps/*.sh vps/lib/*.sh vps/pruebas/*.sh vps/bin/fuzzlab
+      - name: Saldo y freno
+        run: timeout 120 vps/pruebas/saldo.sh
+
+  instalacion:
+    name: Instalar, atacar, parar y desinstalar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - name: Lista de pasos (--ver no cambia nada)
+        run: |
+          timeout 60 vps/instalar.sh --ver --lector runner
+          test ! -e /opt/fuzzlab && ! id fuzzlab 2> /dev/null
+      - name: Instalar
+        run: sudo timeout 900 vps/instalar.sh --lector runner --disco-gb 4
+      - name: Prueba completa
+        run: sudo FUZZLAB_MAQUINA_DESECHABLE=si timeout 1500 vps/pruebas/instalado.sh
+      - name: Instalar encima (actualizar)
+        run: sudo timeout 900 vps/instalar.sh --lector runner --disco-gb 4
+      - name: Desinstalar
+        run: |
+          sudo timeout 300 vps/desinstalar.sh
+          test ! -e /opt/fuzzlab && test ! -e /opt/cforge-objetivo && ! id fuzzlab 2> /dev/null
+          test -f /var/lib/fuzzlab.img
