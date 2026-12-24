@@ -15,6 +15,7 @@ REPO=VemorisSoftware/cforge
 GITHUB=https://github.com/$REPO
 API=https://api.github.com/repos/$REPO
 GH=$INSTALACION/bin/gh
+ENTRANTE=""; trap '[ -z "$ENTRANTE" ] || rm -rf -- "$ENTRANTE"' EXIT
 bajar() { timeout 180 curl -fsSL --proto '=https' --max-filesize 209715200 -o "$2" "$1"; }
 
 ultima() {
@@ -27,7 +28,7 @@ instalar() {
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || morir "versión no válida: $v"
     if [ -f "$OBJETIVOS/$v/VERIFICADO" ]; then echo "La $v ya está instalada y verificada."; return 0; fi
     install -d -m 755 "$OBJETIVOS"
-    t=$(mktemp -d "$OBJETIVOS/.entrante-XXXXXX"); trap 'rm -rf "$t"' EXIT
+    t=$(mktemp -d "$OBJETIVOS/.entrante-XXXXXX"); ENTRANTE=$t
     paquete=cforge-$v-linux-x64
     bajar "$GITHUB/releases/download/v$v/SHA256SUMS" "$t/SHA256SUMS" || morir "no se pudo bajar SHA256SUMS de la $v"
     bajar "$GITHUB/releases/download/v$v/SHA256SUMS.sig" "$t/SHA256SUMS.sig" || morir "la $v no trae firma: no se instala"

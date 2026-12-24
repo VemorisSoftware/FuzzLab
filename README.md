@@ -15,6 +15,8 @@ Laboratorio de ataques automáticos de Vemoris. Bombardea nuestros proyectos con
 |---|---|---|
 | **C-Forge** ([VemorisSoftware/cforge](https://github.com/VemorisSoftware/cforge)) | `objetivos/cforge/` | `.github/workflows/cforge.yml` |
 
+**Fuzz Lab en el VPS** ([`vps/`](vps/README.md) · [English](vps/README.en.md)) ataca C-Forge por sesiones (`fuzzlab atacar 30m`) en un servidor propio, con cada caso encerrado en su caja.
+
 ## C-Forge: qué ataca
 
 | Motor | Qué hace |
